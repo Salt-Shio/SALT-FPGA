@@ -28,13 +28,13 @@
 - 整個網路 `net/SaltConvFCNet`(conv1 → conv2 → 轉接模組 → FC → 膜電位暫存器，Part 11，2026-11-11 做完，使用者確認 2026-11-14)：test 前 10 筆、繞回飽和兩版，每一層每一次更新的 $(t,\hat V)$、每個 spike 跟訓練端逐筆相同。整條網路層級沒測到的情況見「Part 11 → 沒測到的」。
     - 4.8 ns 兩版都過(繞回 +0.301、飽和 +0.179，Part 12，2026-11-14)；BRAM 12.5、DSP 12、LUT 約 1470。
 
-## 交接(2026-11-19)
+## 交接(2026-11-21)
 
 - 時間處理(µs 換 ms、時間戳記繞回)實作中，細節見下面「時間處理」。
     - T1 µs 換 ms 模組 `lib/MicrosecondToMillisecond` 完成(使用者確認 2026-11-17)：3 組 ALL PASS、反向測試三項都抓到、4.8 ns 單獨量 +2.847。
     - T2~T5(繞回)的步驟、順序使用者確認。
     - T2「現在」完成(使用者確認 2026-11-18)：頂層存 conv1 最新收進的事件時間，SaltConv、SaltFC 多 `current_time` port；合成改前改後逐行相同，改到的 testbench 部分參數組 ALL PASS。
-    - T3(SaltConv 的掃描)RTL、驗證都做完，commit 了(2026-11-19)。使用者看懂運作邏輯(StaleScan 的四個步驟、跟事件管線怎麼錯開)，程式碼暫時不看(StaleScan 之後的 SaltConv 判斷、接線還沒看)。細節見「時間處理 → T3」。
+    - T3(SaltConv 的掃描)RTL、驗證都做完，commit 了(2026-11-19)。使用者看過程式碼跟狀態機(2026-11-21)，主要是跟事件錯開、清 0 的邏輯。細節見「時間處理 → T3」。
         - 掃描跟事件管線錯開的逐拍例子記在 [`SaltConvControl.md`](../Concept/Layer-RTL/Conv-image/SaltConvControl.md) 逐拍例子 5(使用者 2026-11-19 要記)。
         - 掃描關掉(`STALE_CLEAR = 0`，預設)：合成兩版跟改前逐行相同；三支 testbench 部分參數組 ALL PASS。
         - 掃描打開：新 testbench `tb_salt_conv_fc_net_stale_clear`(時間 11 位元、不 reset 的長串流)兩版 ALL PASS；反向測試兩項都抓到；4.8 ns 兩版都過(繞回 +0.223、飽和 +0.101)。
@@ -650,7 +650,7 @@ ceil$。
 |---|---|---|
 | T1 | µs 換 ms 模組 `lib/MicrosecondToMillisecond` | 完成(使用者確認 2026-11-17) |
 | T2 | 頂層存「現在」(conv1 每收進一筆就更新)，SaltConv、SaltFC 多一個 `current_time` 輸入 | 完成(使用者確認 2026-11-18) |
-| T3 | SaltConv 的掃描(刻度、位址、等事件寫回再掃、每個 bank 判斷、寫 0 共用清除路徑) | RTL、驗證做完、commit(2026-11-19)；程式碼使用者還沒看完 |
+| T3 | SaltConv 的掃描(刻度、位址、等事件寫回再掃、每個 bank 判斷、寫 0 共用清除路徑) | RTL、驗證做完、commit(2026-11-19)；使用者看過程式碼跟狀態機(2026-11-21) |
 | T4 | SaltFC 的過期位元 | 還沒做 |
 | T5 | `SaltConvFCNet` 開掃描量 4.8 ns | 還沒做(T3 先量過只開 conv 掃描的，見 T3「量測」) |
 
@@ -715,7 +715,7 @@ ceil$。
 
 ### T3 SaltConv 的掃描
 
-- 狀態(2026-11-19)：RTL、驗證做完、commit 了；使用者看懂運作邏輯，程式碼暫時不看。設計照下面「已定」，實作時多定的細節在「實作」。
+- 狀態：RTL、驗證做完、commit 了(2026-11-19)；使用者看過程式碼跟狀態機(2026-11-21)，主要是跟事件錯開、清 0 的邏輯。設計照下面「已定」，實作時多定的細節在「實作」。
 - 已定(使用者 2026-11-18)：
     - 刻度間隔 $T$(每隔幾 ms 掃下一格)，選 A 往下取整，在 SaltConv 裡由 `TIME_WIDTH`(W)、`BANK_DEPTH`、每個刻度掃幾格 $N$ 算出，不開參數：$T = \max(1, \lfloor 2^{W-2} \cdot N / \texttt{BANK\_DEPTH} \rfloor)$。
         - W = 16、N = 1：conv1(648 格)25 ms，P = 16,200；conv2(400 格)40 ms，P = 16,000。四捨五入時 conv2 是 41、P = 16,400，前提「每 16,384 ms 有輸入」要改成 16,368，所以不選。
