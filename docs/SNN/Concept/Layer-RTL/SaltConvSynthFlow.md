@@ -39,8 +39,10 @@ vivado -mode batch -source D:/Project/SALT-FPGA/SaltNET/scripts/net/synth_salt_c
 - 整條網路換成 `synth_salt_conv_fc_net.tcl`，極限測試換成 `synth_salt_stress_net.tcl`(先在 WSL 跑 `gen_salt_stress_net_mem.py`，用法在檔頭)。
 - 第一個參數：`wrap` 或 `saturate`。
 - 第二個參數：時脈週期(ns)，不給就是 4.8。
-- 第三個參數(可省略)：`synth_only`，合成完就停，只出 `util_synth.rpt`、`bram_regs.txt`；調極限測試的 BRAM 數時用。
-- 輸出在 `SaltNET.runs/<net | conv_fc_net | stress_net>_<版本>_<週期>/`，`SaltNET.runs` 不進版控。
+- 之後可以再接這兩個字(可省略、順序不拘)：
+    - `synth_only`：合成完就停，只出 `util_synth.rpt`、`bram_regs.txt`；調極限測試的 BRAM 數時用。
+    - `stale_clear`：`STALE_CLEAR = 1`，每個 SaltConv 開掃描、每個 SaltFC 開過期標記(時間處理 T3、T4)；不給就是 0。三支腳本都吃。
+- 輸出在 `SaltNET.runs/<net | conv_fc_net | stress_net>_<版本>_<週期>[_stale_clear]/`，`SaltNET.runs` 不進版控；`info.txt` 第一行記這次給的版本、週期、`stale_clear`。
 - 不碰 `SaltNET.xpr`，可以跟模擬同時跑；兩個合成同時跑碰過 `Designutils 20-411`(vivado-usage skill 第 11 節)，一次跑一個。
 - agent 從自己的 shell 跑要先拿掉 `NoDefaultCurrentDirectoryInExePath`(vivado-usage skill 8.6)。
 
@@ -163,6 +165,7 @@ vivado -mode batch -source D:/Project/SALT-FPGA/SaltNET/scripts/net/synth_salt_c
         - `<b>_ready_to_<a>`：b 的反壓(b `in_ready` → a `out_ready` → a 停不停、寫不寫回)，沒有資料從 b 送回 a。轉接模組給上一層的 ready 經過 1 級 LUT 接 SaltFC 的 `in_ready`，所以另外報 SaltFC → 上一層 conv。
         - `<模組>_inside`：模組內最差的一條。
         - `fc*_weight_read_address`：FC 的任何暫存器 → 權重 BRAM 的位址腳(FIFO 最前面那筆 → $y\cdot n_{in}+\text{src}$)，SaltFC Part 4b 留的條件。
+        - `conv<n>_neuron_address`、`conv<n>_neuron_enable`(整條網路才有，時間處理 T3 加的)：conv 的任何暫存器 → 神經元 BRAM 的位址腳、開關腳(讀、寫都算)。讀位址是 FIFO 最前面那筆 → `CandidateGrid`，開掃描時多一個二選一(掃描位址)；讀取開關是計算第 2 級 → 停住 → 讀取開關。
         - 轉接模組在 `info.txt` 叫 `adapter`(實例名 `conv_to_fc`)；合成時被攤平，`util_hier.rpt` 沒有它這一行。
 - `worst.rpt`：最差 10 條路徑的逐級延遲。
 - `util_synth.rpt`：合成後(布局前)的資源；比 LUT、FF 用這份。
@@ -205,6 +208,57 @@ vivado -mode batch -source D:/Project/SALT-FPGA/SaltNET/scripts/net/synth_salt_c
 
 - 2026-10-21 之前(Part 7~8.x 前半)的時脈都是舊做法：固定 10 ns 目標、單次，用 $1000/(10-\text{WNS})$ 換算，偏低、單組有 ±10~20 MHz 的變動，只能看大方向。
 - 每項的完整過程(實驗設計、每組數字、反向測試)在 commit `dc9b22a` 版本的 [TODO](../../Todo/csnn_pl_implementation_todo.md)，各 Part 的段落。
+
+### 整條網路開 `STALE_CLEAR`(4.8 ns，2026-11-19、11-22)
+
+- 要回答的：時間戳記繞回的處理(conv 掃描、FC 過期標記)打開後，整條網路 4.8 ns 還過不過、最長路徑在哪、多吃多少。
+- `synth_salt_conv_fc_net.tcl <版本> 4.8 stale_clear`，其他參數同「設計參數」的整條網路(`TIME_WIDTH = 16`)，`SCAN_CELLS_PER_TICK = 1`。
+    - 2026-11-19(時間處理 T3)：`STALE_CLEAR` 只開 conv 掃描。
+    - 2026-11-22(時間處理 T5)：T4 之後同一個開關也開 FC 標記，重量一次；結果資料夾同名，T3 那次被蓋掉，數字留在這裡跟 TODO。
+- 12 顆乘法 DSP 都套上 `DONT_TOUCH`；合成後每顆 BRAM 讀出那一埠的輸出暫存器都併進去了(`bram_regs.txt` 跟關掉時相同)。
+
+| 版本 | `STALE_CLEAR` | WNS | 最長路徑 | LUT(合成後) | FF(合成後) | BRAM | DSP |
+|---|---|---|---|---|---|---|---|
+| 繞回 | 0 | +0.301 | conv2 內：神經元 BRAM 讀出 → 計算第 1 級(乘法 DSP) | 1470 | 859 | 12.5 | 12 |
+| 繞回 | 1，只有 conv 掃描 | +0.223 | conv1 內：FIFO 最前面那筆 → 神經元 BRAM 讀位址(多了掃描位址的二選一) | 1991 | 945 | 12.5 | 12 |
+| 繞回 | 1，conv 掃描 + FC 標記 | +0.330 | conv1 內：乘法 DSP → 計算第 2 級 → 停住 → 神經元 BRAM 開關腳 | 2013 | 949 | 12.5 | 12 |
+| 飽和 | 0 | +0.179 | conv1 內：計算第 2 級(加權重、飽和、比門檻)→ 停住 → 神經元 BRAM 讀取開關 | 1472 | 817 | 12.5 | 12 |
+| 飽和 | 1，只有 conv 掃描 | +0.101 | conv1 內：神經元 BRAM 讀出 → 乘法 DSP | 1941 | 903 | 12.5 | 12 |
+| 飽和 | 1，conv 掃描 + FC 標記 | +0.133 | conv2 內：`pipe_time` → 查衰減表 → 乘法 DSP | 1963 | 907 | 12.5 | 12 |
+
+- 每組路徑最差的一條(餘裕，ns；「—」是那時腳本還沒有這組)：
+
+| 路徑 | 繞回：0 | 繞回：只有 conv 掃描 | 繞回：+ FC 標記 | 飽和：0 | 飽和：只有 conv 掃描 | 飽和：+ FC 標記 |
+|---|---|---|---|---|---|---|
+| conv1 送事件進 conv2 的 FIFO | +1.054 | +0.718 | +0.484 | +0.540 | +0.550 | +0.465 |
+| conv2 反壓 conv1 | +1.672 | +1.602 | +1.896 | +1.573 | +1.611 | +1.343 |
+| conv2 送事件進轉接模組 | +1.051 | +1.193 | +1.146 | +1.108 | +0.607 | +0.616 |
+| 轉接模組反壓 conv2 | +1.928 | +1.708 | +2.107 | +1.959 | +2.214 | +2.545 |
+| 轉接模組送事件進 SaltFC 的 FIFO | +1.906 | +2.370 | +2.500 | +2.071 | +2.183 | +1.813 |
+| SaltFC 反壓轉接模組 | +3.143 | +3.075 | +3.316 | +3.232 | +3.012 | +3.024 |
+| SaltFC 反壓經轉接模組到 conv2 | +1.812 | +1.265 | +1.605 | +1.731 | +1.600 | +1.863 |
+| SaltFC 膜電位輸出 → 膜電位暫存器 | +2.884 | +2.844 | +2.328 | +2.913 | +2.741 | +3.194 |
+| conv1 內 | +0.382 | +0.223 | +0.330 | +0.179 | +0.101 | +0.321 |
+| conv2 內 | +0.301 | +0.353 | +0.350 | +0.206 | +0.226 | +0.133 |
+| 轉接模組內 | +3.737 | +3.840 | +3.830 | +3.838 | +3.739 | +3.781 |
+| SaltFC 內 | +0.608 | +0.487 | +0.433 | +0.443 | +0.161 | +0.359 |
+| SaltFC 讀權重位址 | +1.183 | +1.933 | +1.822 | +1.233 | +1.079 | +1.726 |
+| conv1 神經元 BRAM 位址腳 | — | +0.223 | +0.461 | — | +0.471 | +0.529 |
+| conv1 神經元 BRAM 開關腳 | — | +0.693 | +0.330 | — | +0.375 | +0.341 |
+| conv2 神經元 BRAM 位址腳 | — | +0.353 | +0.677 | — | +0.375 | +0.361 |
+| conv2 神經元 BRAM 開關腳 | — | +0.434 | +0.373 | — | +0.277 | +0.333 |
+
+- 只開 conv 掃描(跟關掉比)：
+    - 兩版都少約 0.08 ns，在單次 ±0.2 ns 的變動內。
+    - FF 多 86：兩個 `StaleScan` 29 + 25、每個 bank 一個判斷暫存器共 8、「現在」暫存器有負載後不再被拿掉 16，剩下 8 個沒核對。
+    - LUT 多約 500：`util_hier` 把 `StaleScan` 算成 204 / 139 個，裡面多數是原本就有的「清除時寫 0」LUT(每個寫入資料位元一個；原本是 LUT2、掛在 `neuron_memory_clear`，現在是 LUT5、歸到 `StaleScan`)。真正多出來的約 500 個沒有再拆。
+- 再加 FC 標記(跟只開 conv 掃描比)：
+    - WNS 多 0.107 / 0.032，在變動內，不是電路變快；只開 conv 掃描時 SaltFC 跟關掉時完全相同，飽和版「SaltFC 內」照樣從 +0.443 掉到 +0.161，看得出變動多大。
+    - 標記的二選一(`decay_code` = 標記 ? 0 : `table_decay_code`)接在「SaltFC 內」最長那條(`pipe_time` → `DecayLookup` → 乘法 DSP)上：進 DSP 前最後一顆 LUT 從 LUT4 變成 LUT6(繞回)、LUT5(飽和)，邏輯級數維持 10、11 級，沒有多一級。
+    - FF 多 4 = 2 + R：`event_time_stale`、`event_last_time_stale`，加上 `pipe_last_time_stale` 位置 1、2；位置 3(L = R + C − 1)只往後推、沒有人讀，合成拿掉。
+    - LUT 多 22：年紀的 16 位元減法(`current_time - event_time`)加二選一。
+    - conv1 送事件進 conv2 FIFO 這組，繞回版一路從 +1.054 降到 +0.484：路徑是 conv1 算出 spike → conv2 FIFO 寫入(扇出 41)，不經過 FC；還有 +0.48，沒有再查。
+- 布局時兩次都搬出了幾顆 BRAM 輸出暫存器(繞回版候選只開 conv 掃描 8 顆、加 FC 標記 7 顆)，布局後的 FF(1214 / 1151、1036 / 1064)不拿來比。
 
 ### 整條網路 `SaltConvFCNet`(4.8 ns，2026-11-14)
 
