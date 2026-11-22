@@ -100,7 +100,7 @@
 
 	logic clk;
 	logic rst_n;
-	logic [TIME_WIDTH-1:0]                     current_time;   // 「現在」:SaltFC 目前沒有用到(時間處理 T4 接上),接 0
+	logic [TIME_WIDTH-1:0]                     current_time;   // 「現在」:STALE_CLEAR = 0(預設)時 SaltFC 沒有用到,接 0
 	logic                                      in_valid;
 	logic                                      in_ready;
 	logic [IN_NEURON_WIDTH-1:0]                in_neuron;

@@ -26,7 +26,8 @@ set ::synth_rtl_folders {lib conv fc net}
 #   period      : clock period in ns, default 4.8 (the 5 ns target with 0.2 ns kept back)
 #   then, in any order, optional words:
 #     synth_only  : stop after synthesis (util_synth.rpt, bram_regs.txt), no place and route
-#     stale_clear : STALE_CLEAR = 1 (every SaltConv scans its neuron memory); without it STALE_CLEAR = 0
+#     stale_clear : STALE_CLEAR = 1 (every SaltConv scans its neuron memory, every SaltFC keeps a stale mark);
+#                   without it STALE_CLEAR = 0
 # Returns a dict with the keys version, period, synth_only, stale_clear (0 or 1).
 proc synth_arguments {argv} {
     set version [lindex $argv 0]

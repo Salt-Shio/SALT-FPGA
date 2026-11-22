@@ -12,8 +12,8 @@
 #   input_high, input_random : FC n_col = 4 and FIFO depth 16 (the target configuration), and FC n_col = 1 and FIFO
 #                              depth 2 (the FC needs 10 cycles per event, so its FIFO fills up and back-pressure
 #                              reaches the adapter, conv2 and conv1); no scan (STALE_CLEAR = 0), 16-bit time
-#   stale_clear              : FC n_col = 4, FIFO depth 16, scan on (STALE_CLEAR = 1, one cell per tick) and 11-bit
-#                              time, so the time stamps wrap every 2048 ms within one long input stream
+#   stale_clear              : FC n_col = 4, FIFO depth 16, scan and FC stale mark on (STALE_CLEAR = 1, one cell
+#                              per tick) and 11-bit time, so the time stamps wrap every 2048 ms within one long input stream
 # The first run creates the simulation sets (sim_common.tcl registers all RTL in sources_1); later runs skip that.
 # One Vivado session runs one simulation set only (see run_tb_salt_conv.tcl), so:
 #   one testbench name in -tclargs : run that testbench in this session

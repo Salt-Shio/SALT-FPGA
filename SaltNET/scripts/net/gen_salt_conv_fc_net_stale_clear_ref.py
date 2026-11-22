@@ -19,7 +19,8 @@
 沒有一顆隔得到 2^W(2026-11-19 量過,兩層都是 0 次)。
 
 前提(StaleScan 檔頭)在這裡檢查:輸入相鄰兩筆最多隔 J ms,J < 2^W - 2^(W-1) - P(P 取兩層 conv 較大的);
-FC 整層共用 t_last,過期位元在 T4 才做,所以 FC 相鄰兩筆輸入要隔不到 2^W(這條串流裡 FC 不會算錯)。
+FC 整層共用 t_last:這條串流 FC 相鄰兩筆輸入要隔不到 2^W,FC 的過期標記關掉也不會算錯,反向測試(STALE_CLEAR = 0)的錯
+都來自 conv;FC 的過期標記另外由 scripts/fc/gen_salt_fc_stale_clear_ref.py 測(T4)。
 
 答案用訓練端的函式算,跟 gen_salt_conv_fc_net_ref.py 一樣每一層兩份互相比對(官方 forward trace、逐筆迴圈),
 差別只有:輸入是上面的串流、時間不檢查 TIME_WIDTH、不跟 eval/test_outputs.npz 比(那是一筆一筆樣本的結果)。
@@ -199,7 +200,7 @@ def build_reference(training: dict, training_repo: Path, mem_dir: Path, out_dir:
     fc_events = fc_ref.stream_events(stream)
     fc_max_gap = int(np.diff(fc_events[:, 1]).max())
     if fc_max_gap >= 2 ** STREAM_TIME_WIDTH:
-        raise RuntimeError(f"{version}:FC 相鄰兩筆輸入隔 {fc_max_gap} ms,沒有過期位元(T4)會算錯")
+        raise RuntimeError(f"{version}:FC 相鄰兩筆輸入隔 {fc_max_gap} ms,這條串流要隔不到 2^W(FC 的過期標記另外測)")
     conv2_params, conv2_result = conv_results["conv2"]
     flattened = np.array([oc * conv2_params.out_rows * conv2_params.out_cols + oy * conv2_params.out_cols + ox
                           for oc, oy, ox, _ in conv2_result["outputs"]], dtype=np.int64)

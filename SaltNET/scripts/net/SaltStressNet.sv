@@ -107,7 +107,7 @@ module SaltStressNet #(
 	parameter integer READ_LATENCY        = 2,    // R
 	parameter integer COMPUTE_LATENCY     = 2,    // C
 	parameter bit     OVERLAP             = 1,
-	parameter bit     STALE_CLEAR         = 0,    // 1:conv 掃描神經元記憶體,太久沒更新的寫 0(時間戳記繞回)
+	parameter bit     STALE_CLEAR         = 0,    // 1:時間戳記繞回的處理:conv 掃描神經元記憶體、太久沒更新的寫 0,FC 過期標記
 	parameter integer SCAN_CELLS_PER_TICK = 1,    // conv 每個刻度掃幾格
 
 	// 輸出大小:(H_in + 2P - K) / S + 1,跟訓練端相同
@@ -394,7 +394,8 @@ module SaltStressNet #(
 		.FIFO_DEPTH         (FC1_FIFO_DEPTH),
 		.READ_LATENCY       (READ_LATENCY),
 		.COMPUTE_LATENCY    (COMPUTE_LATENCY),
-		.OVERLAP            (OVERLAP)
+		.OVERLAP            (OVERLAP),
+		.STALE_CLEAR        (STALE_CLEAR)
 	) fc1 (
 		.clk              (clk),
 		.rst_n            (rst_n),
@@ -442,7 +443,8 @@ module SaltStressNet #(
 		.FIFO_DEPTH         (FC2_FIFO_DEPTH),
 		.READ_LATENCY       (READ_LATENCY),
 		.COMPUTE_LATENCY    (COMPUTE_LATENCY),
-		.OVERLAP            (OVERLAP)
+		.OVERLAP            (OVERLAP),
+		.STALE_CLEAR        (STALE_CLEAR)
 	) fc2 (
 		.clk              (clk),
 		.rst_n            (rst_n),
@@ -489,7 +491,8 @@ module SaltStressNet #(
 		.FIFO_DEPTH         (FC3_FIFO_DEPTH),
 		.READ_LATENCY       (READ_LATENCY),
 		.COMPUTE_LATENCY    (COMPUTE_LATENCY),
-		.OVERLAP            (OVERLAP)
+		.OVERLAP            (OVERLAP),
+		.STALE_CLEAR        (STALE_CLEAR)
 	) fc3 (
 		.clk              (clk),
 		.rst_n            (rst_n),

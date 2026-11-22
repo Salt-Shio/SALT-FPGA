@@ -8,7 +8,7 @@
 #   vivado -mode batch -source D:/Project/SALT-FPGA/SaltNET/scripts/net/synth_salt_conv_fc_net.tcl -tclargs saturate 4.8
 #   arguments: version (wrap | saturate), clock period in ns (default 4.8: the 5 ns target with 0.2 ns kept back),
 #              then optional words: synth_only (stop after synthesis), stale_clear (STALE_CLEAR = 1: every conv
-#              scans its neuron memory; without it STALE_CLEAR = 0)
+#              scans its neuron memory, the FC keeps a stale mark; without it STALE_CLEAR = 0)
 # Outputs go to SaltNET.runs/conv_fc_net_<version>_<period>[_stale_clear]/: info.txt (WNS, worst path of every path group below),
 # one .rpt per path group, timing_summary.rpt, worst.rpt, util_synth.rpt, bram_regs.txt, util.rpt, util_hier.rpt,
 # post_route.dcp.

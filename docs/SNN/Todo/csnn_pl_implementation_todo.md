@@ -40,7 +40,11 @@
         - 掃描打開：新 testbench `tb_salt_conv_fc_net_stale_clear`(時間 11 位元、不 reset 的長串流)兩版 ALL PASS；反向測試兩項都抓到；4.8 ns 兩版都過(繞回 +0.223、飽和 +0.101)。
         - 驗證時發現「門檻下限」的前提會被壓縮時間的餵法打破；使用者選 A(2026-11-19)：電路不改，testbench 照事件時間送、每拍檢查前提。見「T3 → 前提」。
         - 還沒回覆：測試輸入中間那段改成角落像素(原提案是塞別的 test 樣本，量過會算錯的神經元是 0 顆)，agent 問了、使用者還沒回答。
-        - 下一步：T4(SaltFC 的過期位元)。
+    - T4(SaltFC 的過期標記)RTL、驗證做完(2026-11-21)，commit 了(2026-11-22)。使用者看過 SaltFC 標記的程式碼(2026-11-22)，testbench、腳本還沒看。細節見「時間處理 → T4」。
+        - 設計三步(標記什麼時候設、什麼時候清與怎麼跟著每一列走、驗證怎麼做)使用者 2026-11-21 聽過；驗證的做法使用者交給 agent 選。
+        - 標記關掉(`STALE_CLEAR = 0`，預設)：合成兩版跟改前逐行相同；三支 testbench ALL PASS。
+        - 標記打開：新 testbench `tb_salt_fc_stale_clear`(只測 SaltFC，時間 11 位元、不 reset 的一條輸入)8 組 ALL PASS；反向測試三項都抓到；T3 那支整條網路的 testbench(現在 conv 掃描、FC 標記一起開)兩版 ALL PASS。
+        - 下一步：T5(`SaltConvFCNet` 開 `STALE_CLEAR` 量 4.8 ns)。
     - 「輸入不能停太久」的處理方向(插入時間事件、偵測長空白後清空、偵測長空白後壓短)列在「待決事項 → 系統整合 → 時間戳記繞回」第 9 項；使用者 2026-11-19：另外討論，暫時不做。
 - SaltFC Part 12(合成量測)：細節見下面「Part 12」。
     - 實際網路 `SaltConvFCNet` 4.8 ns 兩版都過(繞回 +0.301、飽和 +0.179)；合成共用流程抽成 `scripts/synth_common.tcl`，改前改後結果相同。
@@ -651,12 +655,12 @@ ceil$。
 | T1 | µs 換 ms 模組 `lib/MicrosecondToMillisecond` | 完成(使用者確認 2026-11-17) |
 | T2 | 頂層存「現在」(conv1 每收進一筆就更新)，SaltConv、SaltFC 多一個 `current_time` 輸入 | 完成(使用者確認 2026-11-18) |
 | T3 | SaltConv 的掃描(刻度、位址、等事件寫回再掃、每個 bank 判斷、寫 0 共用清除路徑) | RTL、驗證做完、commit(2026-11-19)；使用者看過程式碼跟狀態機(2026-11-21) |
-| T4 | SaltFC 的過期位元 | 還沒做 |
+| T4 | SaltFC 的過期標記 | RTL、驗證做完(2026-11-21)、commit(2026-11-22)；testbench、腳本使用者還沒看 |
 | T5 | `SaltConvFCNet` 開掃描量 4.8 ns | 還沒做(T3 先量過只開 conv 掃描的，見 T3「量測」) |
 
 - 步驟、順序使用者 2026-11-17 確認；每一步的設計細節到要做時再一個一個討論。
 
-- T3、T4 的驗證：`TIME_WIDTH` 設小，好幾筆 N-MNIST 接成一條不 reset 的長串流逼它繞回，答案由訓練端用完整時間算；反向測試把掃描關掉。T3 做法見「T3 → 驗證」，T4 照同一套加會讓 FC 出錯的串流。
+- T3、T4 的驗證：`TIME_WIDTH` 設小，好幾筆 N-MNIST 接成一條不 reset 的長串流逼它繞回，答案由訓練端用完整時間算；反向測試把掃描關掉。T3 做法見「T3 → 驗證」；T4 改成只測 SaltFC(testbench 直接給「現在」)，再把 T3 那支打開 FC 標記重跑，見「T4 → 驗證」。
 - 掃描用參數 `STALE_CLEAR` 開關，關掉時電路跟現在相同(T3 做了)。
 
 ### T1 µs 換 ms
@@ -779,6 +783,40 @@ ceil$。
     - FF 多 86：兩個 StaleScan 29 + 25、每個 bank 一個判斷暫存器共 8、「現在」暫存器有負載後不再被拿掉 16，剩下 8 個沒核對。
     - LUT 多約 500：`util_hier` 把 StaleScan 算成 204 / 139 個，裡面多數是原本就有的「清除時寫 0」LUT(每個寫入資料位元一個；原本是 LUT2、掛在 `neuron_memory_clear`，現在是 LUT5、歸到 StaleScan)。真正多出來的約 500 個沒有再拆。
     - 布局後 FF 1214 / 1036：布局時把 BRAM 輸出暫存器搬出來了(關掃描那次沒搬)。
+
+### T4 SaltFC 的過期標記
+
+- 狀態：RTL、驗證做完(2026-11-21)，commit 了(2026-11-22)；使用者看過 SaltFC 標記的程式碼(2026-11-22)，testbench、腳本還沒看。設計照下面「已定」。
+- 已定(使用者 2026-11-21 聽過三步說明)：
+    - 整層共用一個 t_last，不用掃記憶體：每拍算「現在 − `event_time`」(W 位元減法，`event_time` 就是下一筆事件的 t_last)，最高位是 1(年紀 ≥ 2^(W-1))就設標記。
+    - 設了就保持，到交給下一筆事件才清：真實年紀超過 2^W 之後減法又變小(例：W = 16、`event_time` = 1,000，「現在」66,540 存成 1,004，算出 4)。
+    - 不寫 0：標記交給下一筆事件，那筆事件每一列都用 A = 0 算，0·V̂ + q 跟電位寫 0 的 A·0 + q 相同。寫 0 要停事件、BRAM 一個位址一列，要寫 n_row 次；下一筆事件本來就讀寫每一列。
+    - 標記跟著 t_last 走：`event_time`、`event_last_time`、每個管線位置(`pipe_last_time`)旁邊各一份；拿新事件那一拍交接(偵測用的交給這筆事件、自己清 0)；每一列讀的時候取哪一份跟 t_last 相同。每一列要自己帶：列重疊時，前一筆的後幾列還在算，時間暫存器可能已經換成下一筆。
+    - 前提跟 conv 相同，不加新的：「現在」每次往前跳要小於 2^(W-1)(網路裡 conv 的 J 更嚴)，年紀才一定會落在 2^(W-1)~2^W 被看到；「現在」減掉還沒處理的最舊事件 < 2^(W-1) − Δt_max，標記到的下一筆真實 Δt 才一定超過 Δt_max。
+    - 「換成 A = 0」寫在 SaltFC 裡 `DecayLookup` 後面，`DecayLookup` 不改；reset 時標記 0；跟 conv 共用 `STALE_CLEAR` 開關，關掉時沒有標記電路。
+    - 驗證(使用者交給 agent 選)：只測 SaltFC，testbench 直接餵 FC 事件、直接給「現在」，每種隔法都排得出來；另外把 T3 那支整條網路的 testbench 打開 FC 標記重跑。沒選延用 T3 的串流：FC 什麼時候收到事件要靠 conv2 何時 fire 回推，很難剛好落在 2^W ~ 2^W + Δt_max。
+- 實作(2026-11-21)：
+    - `fc/SaltFC.sv`：參數 `STALE_CLEAR`(預設 0)。第 1 段 `event_time_stale`、`event_last_time_stale`(generate `stale_mark`，`event_time_age` = `current_time - event_time`)；第 2 段 `read_last_time_stale`(跟 `read_last_time` 同一個二選一)；第 3 段 `pipe_last_time_stale[1..L]`(generate，跟 `pipe_last_time` 一起推)；第 4 段 `DecayLookup` 的輸出改叫 `table_decay_code`，`STALE_CLEAR = 1` 時 `decay_code` = 位置 R 那一列帶的標記 ? 0 : `table_decay_code`。檔頭、`current_time` 註解跟著改。
+    - 換事件那一拍不另外看當下的判斷：標記用得到的情況(真實 Δt ≥ 2^W)，年紀在換事件之前就到過 2^(W-1)(檔頭寫了理由)。
+    - `SaltConvFCNet`、`scripts/net/SaltStressNet.sv` 的 `STALE_CLEAR` 也接到每個 SaltFC：conv 掃描、FC 標記一起開關。`DecayLookup` 檔頭、合成腳本與 `run_tb_salt_conv_fc_net.tcl` 的註解、`gen_salt_conv_fc_net_stale_clear_ref.py` 講 FC 的那兩處跟著改。
+    - agent 自己定的(使用者還沒看)：名字(`event_time_stale` 這組照 t_last 的暫存器名字加 `_stale`、`table_decay_code`)；testbench 的「現在」怎麼走(下面)；testbench 跟 `tb_salt_fc_no_spike.sv` 一樣自己帶 `check_read_data`、`dut_idle` 這幾個小函式，沒有收成共用檔(延後表 D5)。
+- 驗證(2026-11-21)：
+    - `STALE_CLEAR = 0`(行為不變，照 T2 的範圍)：
+        - `SaltConvFCNet` 只合成兩版：改前(HEAD 另開 worktree 跑，跑完刪掉)改後 `util_synth.rpt`(去掉表頭)、`bram_regs.txt` 逐行相同，警告種類、個數相同。
+        - `tb_salt_fc_no_spike` 72 組、`tb_salt_fc_ready_high` R2C2 重疊 7 組、`tb_salt_conv_fc_net_input_high` $n_{col}=4$ 2 組 ALL PASS(含拍數比對)。
+    - `STALE_CLEAR = 1`：新 testbench `tb_salt_fc_stale_clear`，答案 `scripts/fc/gen_salt_fc_stale_clear_ref.py`，模擬腳本 `scripts/fc/run_tb_salt_fc_stale_clear.tcl`；答案檔、資料檔(`salt_fc_stale_clear_*`)在 `sim_1/new/fc/ref/`，不大(答案一個約 7.5 KB、權重檔 31~39 KB)，進 git。
+        - 輸入(一條、不 reset、120 筆、到 21,249 ms)：先 12 筆密集事件，之後 9 段，每段一筆跟上一筆隔 2,048、2,100、2,123、2,124、600、4,106、1,500、50、6,149 ms，再接 11 筆密集事件(彼此隔 0~8 ms)。src 固定 seed 亂數。
+        - 沒有標記會算錯的是 2,048(繞回後 Δt = 0，A = 1.0)、2,100(52)、2,123(75)、4,106(兩圈，10)、6,149(三圈，5)這 5 段的第一筆：腳本用訓練端函式拿繞回後的 Δt 再算一次，不同的剛好是這 5 筆，不是就報錯。2,124(76)、600、1,500 查表本來就 A = 0，50 在表內不標記。
+        - 答案：訓練端官方 forward(trace)跟逐筆迴圈互相比對，用完整時間算，答案檔時間 mod 2^W，in 行多一欄完整時間；n_col = 4 的權重檔、衰減表檔跟 `sources_1/mem` 匯出的相同。
+        - 「現在」由 testbench 給：一筆被收下時 =它的完整時間；下一筆跟「現在」隔超過 300 ms 時，等 SaltFC 空下來，每 3 拍往前 300 ms，隔不到 300 才送；隔不到 300 的直接送(隔很久那筆後面緊接的事件馬上進 FIFO)。每拍檢查上面兩條前提。
+        - 涵蓋：帶標記拿進來的事件(marked_event)；帶標記、繞回後 Δt 在表內(marked_in_table，要等於答案裡沒有標記會算錯的筆數)；位置 R 那一列的標記跟正在讀的這筆不同(mark_overtaken，R ≥ 2、n_row > L 才碰得到，其他設定不要求)。
+        - 參數組：訓練端 out 層繞回、飽和 × n_col 4、1 × (R2C2 重疊、R1C1)，TIME_WIDTH 11、FIFO 16。8 組 ALL PASS：marked_event 7(隔 600、50 的沒有)、marked_in_table 5；n_col = 1、R2C2 兩組 mark_overtaken 7；max_lag 105~112 ms(上限 949)。
+        - 反向測試(做完還原，跟備份逐 byte 相同)：
+            - 標記一律當 0：8 組都 FAIL，第一個錯在第 12 筆(隔 2,048 那筆)。
+            - 位置 R 改用暫存器的標記、不用每一列帶的：只有 n_col = 1、R2C2 兩組 FAIL(第 12 筆第 9 顆，最後一列)。其他組這種接法本來就碰不到：n_row ≤ L 時下一筆的第 0 列要等上一筆第 0 列寫回；R = 1 時最後一列在拿進下一筆那一拍算 A。
+            - 標記不保持(每拍照判斷結果)：8 組都 FAIL，第一個錯在第 36 筆(隔 2,123 那筆：「現在」一步一步往前時先跨過一圈，年紀又變小)。
+    - T3 那支整條網路 `tb_salt_conv_fc_net_stale_clear` 重跑(現在 conv 掃描、FC 標記一起開，答案不用重產)：兩版 ALL PASS，寫回次數、`max_lag` = 7 跟 T3 相同。這條串流 FC 有一次隔 1,989 ms(超過門檻 1,024，中間 conv1 每 50 ms 收一筆角落像素)，標記會設，那筆真實 Δt 本來就超過 Δt_max，在真實串接下測到「設了不誤傷」。
+- 量測：T5 做(`SaltConvFCNet` conv 掃描、FC 標記一起開，4.8 ns)。
 
 ## 延後、擱著的項目
 
@@ -908,7 +946,7 @@ ceil$。
         - 每掃一格事件停約 7 拍(35 ns)；剛好在掃描時進來的事件晚最多 7 拍開始。
     - 8 FC：
         - FC 整層共用一個 $t_{last}$ 暫存器，不用掃記憶體。一直算「現在 − FC 的 $t_{last}$」，超過 32,768 就把一個位元設成 1；下一筆事件進來時 10 顆全部當成 $\Delta t$ 超過 75($A=0$)，更新完清回 0。
-        - FC 管線裡同時有好幾列在算，這個位元要跟著那筆事件的每一列帶下去，實作時再定。
+        - FC 管線裡同時有好幾列在算，這個位元要跟著那筆事件的每一列帶下去，實作時再定。(T4 做了：跟 t_last 同一套帶法，見「時間處理 → T4」)
     - 9 前提跟接受的情況：
         - 輸入至少每 16,384 ms 有一筆事件，不做「很久沒輸入」的處理(使用者 2026-11-15)。
             - 不成立時：「現在」停住、掃描也停，下一筆來時一次跳過 `-` 那段。例：B 在 1,000 更新後 65,540 ms 都沒有事件，66,540 那筆打到 B，算出 4。

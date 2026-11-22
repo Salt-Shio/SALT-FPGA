@@ -19,13 +19,16 @@
 //   OVERLAP = 1:每拍都送下一列的讀位址;位置 L 的列送不完時整條管線停住,一列占 max(1, k) 拍。
 //   L = 1(R = C = 1)時兩種是同一個電路。k 是這一列 fire 的個數(out_ready 一直是 1 時)。
 //   n_row <= L 時,新事件的第 0 列要等上一筆事件的第 0 列寫回才讀(讀寫衝突,第 5 段)。
+//   STALE_CLEAR = 1 時加過期標記(第 1 段),處理時間戳記繞回:整層共用一個 t_last,不用掃記憶體;
+//   「現在」離最近拿進來那筆的 t 到過 2^(W-1),就標記下一筆事件每一列都用 A = 0 算,結果跟電位寫 0 相同。
+//   標記跟著 t_last 走:兩個時間暫存器、每個管線位置各帶一份。STALE_CLEAR = 0 時沒有標記電路。
 //
 //   檔案照一筆事件的流程由上往下排:
 //     0 共用控制:宣告(第 5 段才算出來,前面就要用)
-//     1 事件進來:清除、FIFO、事件暫存器(src, t)、上一筆的 t
+//     1 事件進來:清除、FIFO、事件暫存器(src, t)、上一筆的 t、過期標記
 //     2 下一列是誰、讀位址
-//     3 管線位置 1..L:每個位置一份那一列的 y*n_col、t、t_last
-//     4 讀出、算、寫回:權重、V̂、門檻記憶體 + DecayLookup + 每行一份 NeuronUpdate
+//     3 管線位置 1..L:每個位置一份那一列的 y*n_col、t、t_last、過期標記
+//     4 讀出、算、寫回:權重、V̂、門檻記憶體 + DecayLookup(過期時 A = 0)+ 每行一份 NeuronUpdate
 //     5 送出、做完沒、換不換
 //   SaltConv 的第 3 段(下一個 o_c 碰到哪些神經元)這裡沒有:每列固定 n_col 顆,所以段號從管線位置起比 SaltConv 少一。
 //   排列規則:變數的宣告跟設定它的邏輯放在同一段;要用到的變數,設定它的那段排在前面。
@@ -69,6 +72,9 @@ module SaltFC #(
 	parameter integer COMPUTE_LATENCY = 1,   // C,計算級數:1 或 2(2 = 在第 3 節 ② 之後切開)
 	parameter bit     OVERLAP         = 0,   // 1:列跟列重疊,下一列先讀、前一列還在算
 
+	// 時間戳記繞回(docs/SNN/Todo「時間處理 → T4」)
+	parameter bit     STALE_CLEAR     = 0,   // 1:過期標記,t_last 太舊時下一筆事件 A = 0;0:沒有標記電路
+
 	// 推導出來的位寬($clog2(1)=0 時至少保留 1 bit)
 	localparam integer MEMBRANE_WIDTH   = MEMBRANE_INT_WIDTH + MEMBRANE_FRAC_WIDTH,   // w
 	localparam integer ROW_COUNT        = (OUT_NEURONS + NEURONS_PER_ROW - 1) / NEURONS_PER_ROW,   // n_row
@@ -78,8 +84,8 @@ module SaltFC #(
 	input  logic clk,
 	input  logic rst_n,   // active-low,同步釋放;釋放後先把神經元記憶體逐位址清 0,清完才拉高 in_ready
 
-	// 「現在」:網路最新收進的事件時間,頂層給,判斷神經元多久沒更新(docs/SNN/Todo「待決事項 → 系統整合」時間戳記繞回)。
-	// 目前還沒有用到,時間處理 T4(過期位元)接上
+	// 「現在」:網路最新收進的事件時間,頂層給,過期標記用來判斷整層多久沒收到事件(docs/SNN/Todo「待決事項 → 系統整合」時間戳記繞回)。
+	// STALE_CLEAR = 0 時沒有用到
 	input  logic [TIME_WIDTH-1:0] current_time,
 
 	// 輸入事件 (src, t)(分離欄位,valid/ready 握手);FC 接 FC 時接上一層同名的 out_ 欄位
@@ -186,6 +192,39 @@ module SaltFC #(
 		end
 	end
 
+	// 過期標記(STALE_CLEAR = 1):兩個時間暫存器各配一個,標記「這個 t 拿來當 t_last 太舊」,真實的 Δt 超過 Δt_max。
+	// 年紀 = 現在 - event_time(W 位元減法),最高位是 1(年紀 >= 2^(W-1))就設 event_time_stale,設了就保持:
+	//   真實年紀超過 2^W 之後減法又變小,不保持就看不出來。
+	// 換事件時跟兩個時間暫存器一起往後推:event_time_stale 交給新事件(event_last_time_stale),自己清 0(新的 event_time 從頭算)。
+	//   標記用得到的情況(真實 Δt >= 2^W),年紀在換事件之前就到過 2^(W-1),換事件那一拍不用另外看當下的判斷。
+	// 不寫 0:下一筆事件本來就讀寫每一列,用 A = 0 算出 0·V̂ + q,跟電位寫 0 的 A·0 + q 相同。
+	// 前提(不成立時會算錯,電路不檢查):
+	//   「現在」每次往前跳不到 2^(W-1),年紀才一定會落在 2^(W-1)~2^W 之間被看到(網路裡 conv 掃描的前提更嚴,見 conv/StaleScan);
+	//   「現在」減掉還沒處理的最舊事件時間 < 2^(W-1) - Δt_max,標記到的下一筆事件真實 Δt 才一定超過 Δt_max。
+	logic event_time_stale;        // event_time 當 t_last 太舊(下一筆事件用)
+	logic event_last_time_stale;   // event_last_time 當 t_last 太舊(正在讀的這筆事件用)
+
+	if (STALE_CLEAR) begin : stale_mark
+		logic [TIME_WIDTH-1:0] event_time_age;   // 現在 - event_time
+
+		assign event_time_age = current_time - event_time;
+
+		always_ff @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				event_time_stale      <= 1'b0;
+				event_last_time_stale <= 1'b0;
+			end else if (take_new_event) begin
+				event_time_stale      <= 1'b0;
+				event_last_time_stale <= event_time_stale;
+			end else if (event_time_age[TIME_WIDTH-1]) begin
+				event_time_stale <= 1'b1;
+			end
+		end
+	end else begin : no_stale_mark
+		assign event_time_stale      = 1'b0;
+		assign event_last_time_stale = 1'b0;
+	end
+
 	// ===============================================================
 	// 2 下一列是誰、讀位址(下一列是誰只看暫存器和 FIFO;讀取開關見下面)
 	// ===============================================================
@@ -205,14 +244,17 @@ module SaltFC #(
 	assign next_row_available = !next_from_fifo || fifo_read_valid;
 
 	// 下一列要讀的那筆:新事件用 FIFO 最前面那筆,否則用事件暫存器。
-	// t_last 也一樣:新事件的 t_last 是事件暫存器現在的 t(這拍結束才推進 event_last_time),否則是 event_last_time
-	logic [IN_NEURON_WIDTH-1:0] read_src;         // src
-	logic [TIME_WIDTH-1:0]      read_time;        // t
-	logic [TIME_WIDTH-1:0]      read_last_time;   // t_last
+	// t_last 也一樣:新事件的 t_last 是事件暫存器現在的 t(這拍結束才推進 event_last_time),否則是 event_last_time。
+	// 過期標記跟 t_last 同一套(STALE_CLEAR = 0 時兩個都是 0)
+	logic [IN_NEURON_WIDTH-1:0] read_src;               // src
+	logic [TIME_WIDTH-1:0]      read_time;              // t
+	logic [TIME_WIDTH-1:0]      read_last_time;         // t_last
+	logic                       read_last_time_stale;   // t_last 太舊
 
 	assign read_src    = next_from_fifo ? fifo_src : event_src;
 	assign read_time      = next_from_fifo ? fifo_time : event_time;
 	assign read_last_time = next_from_fifo ? event_time : event_last_time;
+	assign read_last_time_stale = next_from_fifo ? event_time_stale : event_last_time_stale;
 	assign read_row       = next_from_fifo ? '0 : ROW_INDEX_WIDTH'(last_read_row + 1'b1);
 	// 最後一列的下一列一定是 next_from_fifo,所以加 n_col 只會落在 0..(n_row-1)*n_col,不會超出位寬
 	assign read_row_base  = next_from_fifo ? '0 : OUT_NEURON_WIDTH'(last_read_row_base + NEURONS_PER_ROW);
@@ -236,16 +278,18 @@ module SaltFC #(
 	end
 
 	// ===============================================================
-	// 3 管線位置 1..L:讀出的資料 R 拍後才出來,這一列的 y、y*n_col、t、t_last 跟著往後走,在位置 R、L 跟資料對齊
+	// 3 管線位置 1..L:讀出的資料 R 拍後才出來,這一列的 y、y*n_col、t、t_last、過期標記跟著往後走,在位置 R、L 跟資料對齊
 	// ===============================================================
 	// 沒停住的拍子整排往後推一格,位置 1 放這一拍讀的列(沒讀就是空的);停住時全部不動。
-	// 位置 R 用 t、t_last 算 Δt;位置 L 用其他的:寫回位址 y、空位置遮罩和送出用的 y*n_col、送出的 t。
-	// t_last 也要跟著帶(conv 不用,conv 的 t_last 跟 V̂ 一起讀出來):列重疊時,時間暫存器可能已經換成下一筆事件(FC.md 第 5 節 ⑥)
-	logic                        pipe_valid     [1:PIPELINE_DEPTH];   // 這個位置有列
-	logic [ROW_INDEX_WIDTH-1:0]  pipe_row       [1:PIPELINE_DEPTH];   // y
-	logic [OUT_NEURON_WIDTH-1:0] pipe_row_base  [1:PIPELINE_DEPTH];   // y*n_col
-	logic [TIME_WIDTH-1:0]       pipe_time      [1:PIPELINE_DEPTH];   // t
-	logic [TIME_WIDTH-1:0]       pipe_last_time [1:PIPELINE_DEPTH];   // t_last
+	// 位置 R 用 t、t_last、過期標記算 A;位置 L 用其他的:寫回位址 y、空位置遮罩和送出用的 y*n_col、送出的 t。
+	// t_last 也要跟著帶(conv 不用,conv 的 t_last 跟 V̂ 一起讀出來):列重疊時,時間暫存器可能已經換成下一筆事件(FC.md 第 5 節 ⑥);
+	// 過期標記同理,同一筆事件的每一列都要用到同一個標記
+	logic                        pipe_valid           [1:PIPELINE_DEPTH];   // 這個位置有列
+	logic [ROW_INDEX_WIDTH-1:0]  pipe_row             [1:PIPELINE_DEPTH];   // y
+	logic [OUT_NEURON_WIDTH-1:0] pipe_row_base        [1:PIPELINE_DEPTH];   // y*n_col
+	logic [TIME_WIDTH-1:0]       pipe_time            [1:PIPELINE_DEPTH];   // t
+	logic [TIME_WIDTH-1:0]       pipe_last_time       [1:PIPELINE_DEPTH];   // t_last
+	logic                        pipe_last_time_stale [1:PIPELINE_DEPTH];   // t_last 太舊(STALE_CLEAR = 0 時固定 0)
 	logic                        pipe_held;   // 上一拍停住:每個位置上的列跟上一拍相同
 
 	always_ff @(posedge clk) begin
@@ -260,6 +304,21 @@ module SaltFC #(
 				pipe_time[position]      <= pipe_time[position-1];
 				pipe_last_time[position] <= pipe_last_time[position-1];
 			end
+		end
+	end
+
+	if (STALE_CLEAR) begin : pipe_stale_mark
+		always_ff @(posedge clk) begin
+			if (!stall) begin
+				pipe_last_time_stale[1] <= read_last_time_stale;
+				for (int position = 2; position <= PIPELINE_DEPTH; position++) begin
+					pipe_last_time_stale[position] <= pipe_last_time_stale[position-1];
+				end
+			end
+		end
+	end else begin : no_pipe_stale_mark
+		for (genvar position = 1; position <= PIPELINE_DEPTH; position++) begin : positions
+			assign pipe_last_time_stale[position] = 1'b0;
 		end
 	end
 
@@ -369,8 +428,10 @@ module SaltFC #(
 		);
 	end
 
-	// 衰減碼:整層共用 t_last,一列只要 1 份,n_col 行共用;用位置 R 那一列自己帶的 t、t_last
-	logic [DECAY_FRAC_WIDTH:0] decay_code;   // A
+	// 衰減碼:整層共用 t_last,一列只要 1 份,n_col 行共用;用位置 R 那一列自己帶的 t、t_last。
+	// 那一列帶的過期標記是 1 時 A = 0:真實的 Δt 超過 Δt_max,繞回之後用 t、t_last 算出的 Δt 不對
+	logic [DECAY_FRAC_WIDTH:0] decay_code;         // A
+	logic [DECAY_FRAC_WIDTH:0] table_decay_code;   // DecayLookup 用 t、t_last 查出的 A
 
 	DecayLookup #(
 		.TIME_WIDTH       (TIME_WIDTH),
@@ -380,8 +441,14 @@ module SaltFC #(
 	) decay_lookup (
 		.last_time (pipe_last_time[READ_LATENCY]),
 		.event_time(pipe_time[READ_LATENCY]),
-		.decay_code(decay_code)
+		.decay_code(table_decay_code)
 	);
+
+	if (STALE_CLEAR) begin : stale_decay
+		assign decay_code = pipe_last_time_stale[READ_LATENCY] ? '0 : table_decay_code;
+	end else begin : table_decay
+		assign decay_code = table_decay_code;
+	end
 
 	// 每行一份:切出第 x 段的 q、V̂、門檻,NeuronUpdate,V̂_new 接回寫入的寬字
 	logic spike        [0:NEURONS_PER_ROW-1];   // s,最後一列空的位置也會算出來
