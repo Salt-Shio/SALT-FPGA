@@ -39,7 +39,7 @@
 | 跟 GENX320 的 `ps_host_if` 替換要不要融合 | 系統整合 | — |
 | 輸出層用 per-tensor 還是 per-channel | 訓練端 | 舊 TODO「待決事項 → 系統整合」 |
 | 答案腳本換到重構後的訓練端 | 訓練端 | — |
-| `quant_versions.txt` 的機制要不要改 | 腳本 | 整頓期間的討論，見 `整頓決策.md` |
+| `quant_versions.txt` 的機制要不要改 | 腳本 | `8c0ac35` 版本的 `docs/SNN/整頓決策.md` |
 
 ## 延後
 
