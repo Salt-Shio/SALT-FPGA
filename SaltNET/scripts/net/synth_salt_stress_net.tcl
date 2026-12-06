@@ -9,8 +9,8 @@
 # It writes the weight and threshold files and generics.txt (network shape and widths, the only place they are set)
 # to SaltNET.runs/stress_net_mem/<version>/. The decay tables are the trained model's (quant_versions.txt):
 # conv1 and conv2 their own, conv3 borrows conv2's, FC1 to FC3 borrow the out layer's.
-# The shared flow is in scripts/synth_common.tcl; the flow and every option are explained in
-# docs/SNN/Concept/Layer-RTL/SaltConvSynthFlow.md.
+# The shared flow is in scripts/synth_common.tcl; general notes (how to read the reports,
+# pitfalls) are in the development guide listed in docs/SNN/workflow.md.
 # Usage (PowerShell; the run directory is under SaltNET.runs, which is not version controlled):
 #   cd D:\Project\SALT-FPGA\SaltNET\SaltNET.runs
 #   vivado -mode batch -source D:/Project/SALT-FPGA/SaltNET/scripts/net/synth_salt_stress_net.tcl -tclargs saturate 4.8

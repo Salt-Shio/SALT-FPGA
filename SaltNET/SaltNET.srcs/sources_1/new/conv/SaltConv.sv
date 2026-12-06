@@ -2,11 +2,11 @@
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: SaltConv
 // Description:
-//   事件驅動 Conv 層。設計依據見 docs/SNN/Concept/Layer-RTL/Conv.md(管線化:5.3、5.4),
-//   流程圖、狀態圖見 Conv-image/SaltConvDataflow.md、SaltConvControl.md。
-//   名稱用描述性完整拼字,行尾註解標 Conv.md 的數學符號。
+//   事件驅動 Conv 層。設計依據見 docs/SNN/Plan/SaltConv-Spec/ 各 Part 的 spec,
+//   管線的推導、資料流程圖、逐拍例子見 docs/SNN/Concept/電路/SaltConv管線.md。
+//   名稱用描述性完整拼字,行尾註解標 Concept 文件的數學符號。
 //
-//   讀位址送出後 READ_LATENCY(R)拍資料才出來;COMPUTE_LATENCY(C)= 2 時計算再分兩級(Conv.md 5.5)。
+//   讀位址送出後 READ_LATENCY(R)拍資料才出來;COMPUTE_LATENCY(C)= 2 時計算再分兩級(SaltConv管線.md 第 3 節)。
 //   讀位址送出後第 p 拍,這個 o_c 在「管線位置 p」(p = 1..L,L = R + C - 1):
 //     位置 R 是計算第 1 級(讀出的資料在這一拍出來),位置 L 是計算第 2 級(寫回、送 fire);C = 1 時兩個是同一個。
 //   OVERLAP = 0:前一個 o_c 到位置 L 才送下一個 o_c 的讀位址,一個 o_c 占 (L-1) + max(1, k) 拍。
@@ -65,7 +65,7 @@ module SaltConv #(
 	// 輸入 FIFO
 	parameter integer FIFO_DEPTH = 16,
 
-	// 管線(Conv.md 5.5)
+	// 管線(SaltConv管線.md 第 3、4 節)
 	parameter integer READ_LATENCY    = 1,   // R,送讀位址到資料可用的拍數;2 = 開 BRAM 輸出暫存器
 	parameter integer COMPUTE_LATENCY = 1,   // C,計算級數:1 或 2(2 = NeuronUpdate 在 ② 之後切開)
 	parameter bit     OVERLAP         = 0,   // 1:o_c 重疊,下一個 o_c 先讀、前一個還在算
@@ -417,7 +417,7 @@ module SaltConv #(
 
 	for (genvar row_bank = 0; row_bank < AXIS_BANK_COUNT; row_bank++) begin : row_banks
 		for (genvar col_bank = 0; col_bank < AXIS_BANK_COUNT; col_bank++) begin : col_banks
-			// 權重碼:用位置 R 的 (k_y, k_x) 從 kernel 寬字選出 tap k_y*K + k_x(寬字排列見 Conv.md 第 2 節「權重」)。
+			// 權重碼:用位置 R 的 (k_y, k_x) 從 kernel 寬字選出 tap k_y*K + k_x(寬字排列見 conv候選與bank位址.md 第 4 節)。
 			// tap 照軸各一份(跟 CandidateGrid 相同),這個 bank 用第 row_bank 列的 k_y、第 col_bank 行的 k_x。
 			// K 不是 2 的次方時 tap 可能大於 K-1(這種候選的 valid 一定是 0),這時給 0,不去選寬字範圍外的 bit。
 			// 這個檢查不能拿掉:拿掉後合成反而多 LUT(K=3、M=2 單獨合成 84 → 98),
@@ -432,7 +432,7 @@ module SaltConv #(
 			                   ? kernel_word[(tap_y * KERNEL_SIZE + tap_x) * WEIGHT_WIDTH +: WEIGHT_WIDTH]
 			                   : '0;
 
-			// 神經元記憶體:每格一個字 {t_last, V̂},V̂ 在低位(Conv.md 第 2 節「神經元」)。
+			// 神經元記憶體:每格一個字 {t_last, V̂},V̂ 在低位(SaltConv Part 4 神經元記憶體與清除 spec)。
 			// 讀取開關、讀位址、清除由下面的掃描判斷決定(STALE_CLEAR = 0 時照原本接),跟讀出的值互相依賴,宣告放這裡
 			logic        [NEURON_WORD_WIDTH-1:0] read_word;
 			logic signed [MEMBRANE_WIDTH-1:0]    membrane;       // 讀出的 V̂

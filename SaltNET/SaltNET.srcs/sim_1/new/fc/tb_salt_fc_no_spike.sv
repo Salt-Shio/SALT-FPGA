@@ -7,7 +7,7 @@
 //     樣本結束時 n_out 顆神經元的 V̂,直接從 NeuronMemory 的記憶體內容讀出來比(最後一列空的位置不比);
 //     時間暫存器 event_time 等於最後一筆事件的 t;
 //     膜電位輸出(MEMBRANE_OUTPUT = 1)逐筆照「事件、列」的順序比,MEMBRANE_OUTPUT = 0 時一直不送,見 tb_salt_fc_membrane_check.svh;
-//     拍數:第一列算的那一拍到最後一列送完那一拍,要等於答案(FC.md 第 5 節 ⑦⑧,中途多等、少等都會被抓到)。
+//     拍數:第一列算的那一拍到最後一列送完那一拍,要等於答案(SaltFC管線.md 第 6、7 節,中途多等、少等都會被抓到)。
 //   每一拍檢查:
 //     in_ready、out_valid 不是 X;out_valid 一直是 0(不 fire);清除期間 in_ready=0,FIFO 也沒有收進任何事件。
 //     讀出的資料出來那一拍(位置 R 剛到),V̂ 寬字等於 NeuronMemory 陣列裡那一列(這一拍寫入之前),

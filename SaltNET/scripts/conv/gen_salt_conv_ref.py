@@ -14,7 +14,7 @@ out_ready 一直是 1 時的拍數。
   逐筆迴圈補上同一步之後要等於官方的 v_final,輸出事件序列也要完全相同。
 硬體不做 catch-up,所以 testbench 比的是 catch-up 之前的 V̂。
 
-拍數(Conv.md 5.3、5.3「OC=1」、5.5):out_ready 一直是 1、輸入一直有時,從第一個 o_c 算的那一拍到最後一個 o_c
+拍數(SaltConv管線.md 第 2~5 節):out_ready 一直是 1、輸入一直有時,從第一個 o_c 算的那一拍到最後一個 o_c
 送完那一拍。R 是讀取延遲(READ_LATENCY),C 是計算級數(COMPUTE_LATENCY),L = R + C - 1:讀位址送出後第 L 拍
 是計算第 2 級(C = 1 時就是算的那一拍)。
     管線只在計算第 2 級的 o_c 送不完時停住;沒停住的拍子叫「往前一步」,停住的拍子每個 o_c 有 max(0, k-1) 拍。
@@ -49,7 +49,7 @@ out_ready 一直是 1 時的拍數。
     out <o_c> <o_y> <o_x> <t>                                 × out_count,照送出順序
     state <row_bank> <col_bank> <bank_addr> <membrane> <last_time>   × state_count,每顆神經元一行
     end <sample_count>
-bank、bank 內位址照 Conv.md 第 2 節:bank (o_y mod M, o_x mod M),位址 (o_c·G_y + ⌊o_y/M⌋)·G_x + ⌊o_x/M⌋。
+bank、bank 內位址照 conv候選與bank位址.md 第 1、3 節:bank (o_y mod M, o_x mod M),位址 (o_c·G_y + ⌊o_y/M⌋)·G_x + ⌊o_x/M⌋。
 
 兩層串接的答案(訓練端 conv1、conv2,繞回版、飽和版各一份,檔名 salt_conv_net_SAT<0|1>.txt):
 跟單層用同一份計算,conv2 的輸入就是 conv1 的輸出(這裡確認兩者逐筆相同,也就是 conv 接 conv 直接接線是對的)。
@@ -345,7 +345,7 @@ def check_against_official(model: LayerModel, events: np.ndarray, loop_result: d
 
 
 def bank_location(params: ParamSet, oc, oy, ox):
-    """神經元 (o_c, o_y, o_x) 在哪個 bank、bank 內第幾格(Conv.md 第 2 節):
+    """神經元 (o_c, o_y, o_x) 在哪個 bank、bank 內第幾格(conv候選與bank位址.md 第 1、3 節):
     bank (o_y mod M, o_x mod M),位址 (o_c·G_y + ⌊o_y/M⌋)·G_x + ⌊o_x/M⌋。整數或 numpy 陣列都可以。"""
     bank_count = params.bank_count
     row_slots = -(-params.out_rows // bank_count)
@@ -574,7 +574,7 @@ def synthetic_parameters(rng: np.random.Generator, params: ParamSet) -> tuple[np
     q[-1] = np.abs(q[-1])
     thresholds[-1] = low_thresholds[-1]
     # OC = 1 時唯一的 o_c 就是最後一個:每筆都 fire 歸零的話膜電位永遠是 0,連續兩筆事件讀寫同一顆神經元時
-    # 讀到舊值也看不出來(Conv.md 5.3「OC=1」的反向測試抓不到)。改成權重至少 1、門檻比單筆權重的上限高,
+    # 讀到舊值也看不出來(SaltConv管線.md 第 5 節讀寫衝突的反向測試抓不到)。改成權重至少 1、門檻比單筆權重的上限高,
     # 累積幾筆事件才 fire,膜電位帶著非 0 的值跨事件。
     if params.out_channels == 1:
         q[-1] = np.maximum(q[-1], 1)

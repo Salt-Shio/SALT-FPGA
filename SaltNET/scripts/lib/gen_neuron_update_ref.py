@@ -1,7 +1,7 @@
 """產生 tb_neuron_update.sv 用的參考答案,人工參數組另外產生衰減表檔。
 
 tb_neuron_update 測的是 DecayLookup(①)接 NeuronUpdate(②③④)。
-答案用訓練端逐事件整數更新的函式算(Conv.md、FC.md 第 3 節 ①~④ 的同一條算式):
+答案用訓練端逐事件整數更新的函式算(模型運作/整數.md 第 3 節 ①~④ 的同一條算式):
     salt_core.quant.codes.apply_decay_table_int:Δt 查衰減表,Δt=0 不衰減、Δt 超過表深度 A=0
     salt_core.quant.scan.process_event:D = r(A·V̂)、U = D + (q << f_V)、fit_w、比門檻、fire 歸零
 Δt 只取 event_time >= last_time(時間戳記繞回還沒定,不測)。

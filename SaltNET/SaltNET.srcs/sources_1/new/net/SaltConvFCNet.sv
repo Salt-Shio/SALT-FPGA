@@ -3,15 +3,15 @@
 // Module Name: SaltConvFCNet
 // Description:
 //   訓練端整個網路:conv1 → conv2 → 轉接模組 → FC(輸出層)→ 膜電位暫存器。
-//   conv1 → conv2:欄位一一對應(o_c → c、o_y → y、o_x → x、t → t,model_operation_quant.md 第 5 節),直接接線。
-//   conv2 → FC:ConvToFCAdapter 存一級暫存器,換成 src = o_c*H_out*W_out + o_y*W_out + o_x(FC.md 第 1 節)。
+//   conv1 → conv2:欄位一一對應(o_c → c、o_y → y、o_x → x、t → t,模型運作/整數.md 第 5 節),直接接線。
+//   conv2 → FC:ConvToFCAdapter 存一級暫存器,換成 src = o_c*H_out*W_out + o_y*W_out + o_x(SaltFC Part 10 conv 轉 FC 轉接 spec)。
 //   FC 是輸出層:不 fire(SPIKE_OUTPUT = 0),每寫回一列送出膜電位(MEMBRANE_OUTPUT = 1);
-//   FCMembraneRegister 存每顆最新的 V̂,一筆事件更新完拉 update_done(FC.md 第 6 節 ⑥)。
+//   FCMembraneRegister 存每顆最新的 V̂,一筆事件更新完拉 update_done(FC膜電位輸出.md 第 2 節)。
 //   每一層往下送的那條都停在下一層的暫存器或 FIFO 寫入端,往上擋的那條都從下一層的暫存器開始,
-//   沒有一條組合邏輯穿過兩層(轉接模組給 conv2 的 ready 經過 1 級 LUT,FC.md 第 1 節)。
+//   沒有一條組合邏輯穿過兩層(轉接模組給 conv2 的 ready 經過 1 級 LUT,SaltFC Part 10 conv 轉 FC 轉接 spec)。
 //   幾何只給網路輸入大小、每層 conv 的 K、S、P、OC,跟 FC 的 n_out;各層輸出大小、FC 的 n_in、
 //   層與層之間的位寬都在這裡推出來,上下層對不上的組合寫不出來。
-//   參數分兩種(model_operation_quant.md 第 1 節「粒度」):
+//   參數分兩種(模型運作/整數.md 第 1 節「粒度」):
 //     每層各自一份的加 CONV1_、CONV2_、FC_ 前綴:幾何、i_V、衰減表深度、FIFO 深度、資料檔
 //     整個網路共用一份的不加前綴:時間位寬、b、f_V、f_a、捨入、溢位處理、管線設定、時間戳記繞回的處理(conv 掃描、FC 過期標記)
 //   rst_n 全部共用,各層各自清自己的神經元記憶體;上一層先清完時,輸出會被下一層的 in_ready=0 擋住。

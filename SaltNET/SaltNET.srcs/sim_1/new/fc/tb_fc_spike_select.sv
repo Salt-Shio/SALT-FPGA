@@ -2,7 +2,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: tb_fc_spike_select
 // Description:
-//   FCSpikeSelect 比對(FC.md 第 4 節 ②③),答案由 scripts/fc/gen_fc_spike_select_ref.py 用訓練端
+//   FCSpikeSelect 比對(SaltFC管線.md 第 2 節「送出順序」「送出格式」),答案由 scripts/fc/gen_fc_spike_select_ref.py 用訓練端
 //   salt_core.stream.extract_output_events_fc 排出的送出順序產生。
 //   每個 case 是第 y 列(row_base = y*n_col)、這一列還沒送的 bitmask,照預期順序一步一步比:
 //     還有要送的:found=1,selected 只有預期那一行(i - row_base)是 1,selected_neuron = 預期的 i;

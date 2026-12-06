@@ -2,7 +2,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: tb_fc_threshold_lookup
 // Description:
-//   FC 門檻 ROM 驗證(FC.md 第 2 節「門檻」):SaltFC 直接例化 lib/ReadOnlyMemory,位址 y,
+//   FC 門檻 ROM 驗證(SaltFC Part 5 神經元與門檻記憶體 spec):SaltFC 直接例化 lib/ReadOnlyMemory,位址 y,
 //   讀出寬字的第 x 段要等於 v_th[y*n_col + x],最後一列空的位置是 0。
 //   寬字切段照 SaltFC 的做法(第 x 行從第 x*MEMBRANE_WIDTH bit 起),在這裡切。
 //   答案是 scripts/fc/gen_fc_threshold_lookup_ref.py 直接從 v_th 算的,不經過門檻檔的打包。

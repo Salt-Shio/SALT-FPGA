@@ -3,14 +3,14 @@
 // Module Name: SaltConvNet
 // Description:
 //   訓練端網路的 conv 部分:conv1 → conv2 兩層 SaltConv 直接串接。
-//   conv 接 conv 時欄位一一對應(o_c → c、o_y → y、o_x → x、t → t,model_operation_quant.md 第 5 節),
+//   conv 接 conv 時欄位一一對應(o_c → c、o_y → y、o_x → x、t → t,模型運作/整數.md 第 5 節),
 //   conv1 的 out_ 直接接 conv2 的 in_,中間不加東西:
 //     conv1 往下送的那條在 conv2 的 FIFO 寫入結束(寫入下一拍才讀得到,沒有直通);
 //     conv2 往上擋的那條從 conv2 的暫存器開始(in_ready = !full && !clearing)。
 //     所以沒有一條組合邏輯同時穿過兩層。
 //   幾何只給輸入大小和每層的 K、S、P、OC,各層的輸出大小、層與層之間的位寬都在這裡推出來,
 //   不另外給參數,上下層對不上的組合寫不出來。
-//   參數分兩種(model_operation_quant.md 第 1 節「粒度」):
+//   參數分兩種(模型運作/整數.md 第 1 節「粒度」):
 //     每層各自一份的加 CONV1_、CONV2_ 前綴:幾何、i_V、衰減表深度、FIFO 深度、三個資料檔
 //     整個網路共用一份的不加前綴:時間位寬、b、f_V、f_a、捨入、溢位處理、管線設定、conv 的掃描
 //   rst_n 兩層共用,兩層各自清自己的神經元記憶體;conv1 先清完時輸出會被 conv2 的 in_ready=0 擋住。

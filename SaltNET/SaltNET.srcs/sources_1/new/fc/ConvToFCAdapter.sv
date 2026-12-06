@@ -2,7 +2,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: ConvToFCAdapter
 // Description:
-//   conv 層接 FC 層的轉接模組(FC.md 第 1 節「src 從哪裡來」),放在層外,由上層例化:
+//   conv 層接 FC 層的轉接模組(SaltFC Part 10 conv 轉 FC 轉接 spec),放在層外,由上層例化:
 //   conv 的 spike 輸出 → 事件暫存器 → 換算 → SaltFC 的輸入(寫進 SaltFC 的輸入 FIFO)。
 //   conv 送出座標 (o_c, o_y, o_x, t),FC 收攤平編號 (src, t):src = o_c*H_out*W_out + o_y*W_out + o_x,t 原封不動。
 //   port 照同名直接接:輸入用 conv 輸入的名字(in_x、in_y、in_channel),接 conv 的 out_x、out_y、out_channel;

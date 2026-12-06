@@ -3,7 +3,7 @@
 //   整層 SaltFC testbench(tb_salt_fc_no_spike.sv、tb_salt_fc_common.svh)共用的膜電位輸出檢查,
 //   在 module 裡 `include,不單獨編譯。
 //   答案檔每筆輸入事件一行 update:處理完這筆事件之後全部 n_out 顆的 V̂(gen_salt_fc_ref.py)。
-//   SaltFC 每寫回一列送一筆(FC.md 第 6 節 ③),所以預期的順序是:第 0 筆事件第 0 列 … 第 n_row-1 列,第 1 筆事件第 0 列 …;
+//   SaltFC 每寫回一列送一筆(SaltFC Part 9 膜電位輸出 spec),所以預期的順序是:第 0 筆事件第 0 列 … 第 n_row-1 列,第 1 筆事件第 0 列 …;
 //   第 e 筆事件第 y 列那一筆的值是 update 行第 y*n_col 到 y*n_col + n_col - 1 顆,最後一列空的位置不比。
 //   每拍(posedge 之前)檢查:membrane_valid 不是 X;MEMBRANE_OUTPUT = 0 時一直是 0;
 //   有 valid 時 membrane_row_base、這一列真的神經元的值、membrane_time 等於下一筆預期的。

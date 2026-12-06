@@ -33,7 +33,7 @@ FC_COLUMN_COUNTS 每個 n_col 各寫一份,檔名同 gen_salt_fc_ref.py 的 Para
     conv1_state <row_bank> <col_bank> <bank_addr> <membrane> <last_time>   × conv1_state_count,樣本結束時每顆一行
     conv2_state <row_bank> <col_bank> <bank_addr> <membrane> <last_time>   × conv2_state_count
     end <sample_count>
-bank、bank 內位址照 Conv.md 第 2 節(gen_salt_conv_ref.bank_location)。write 的順序:事件 → o_c → 候選 (o_y, o_x)
+bank、bank 內位址照 conv候選與bank位址.md 第 1、3 節(gen_salt_conv_ref.bank_location)。write 的順序:事件 → o_c → 候選 (o_y, o_x)
 由小到大;同一個 (事件, o_c) 的候選在不同 bank,硬體同一拍寫回,testbench 依 bank 分開照順序比。
 
 用法(WSL,conda 環境 jax,在 scripts/net 目錄執行):

@@ -2,17 +2,17 @@
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: CandidateGrid
 // Description:
-//   一筆事件在一個 output channel 的全部候選神經元(Conv.md 第 2 節「神經元」),純組合邏輯。
+//   一筆事件在一個 output channel 的全部候選神經元(conv候選與bank位址.md 第 1、2 節),純組合邏輯。
 //   y、x 各例化一個 CandidateAxis,兩軸的 AXIS_BANK_COUNT 組兩兩配對成 AXIS_BANK_COUNT x AXIS_BANK_COUNT 組,
 //   第 [r_y][r_x] 組就是 bank (r_y, r_x) 的候選,再算出它在 bank 內的位址。
 //   o_y、k_y 只跟 r_y 有關,o_x、k_x 只跟 r_x 有關,所以 out_y、tap_y 照 r_y 各一份,out_x、tap_x 照 r_x 各一份;
 //   bank (r_y, r_x) 的候選座標是 (out_y[r_y], out_x[r_x])、tap 是 (tap_y[r_y], tap_x[r_x])。
 //   valid[r_y][r_x]=0 時,這個 bank 的 bank_addr、座標、tap 不保證,上層不能使用。
-//   bank 內位址(Conv.md 第 2 節「bank 內部位址」):
+//   bank 內位址(conv候選與bank位址.md 第 3 節):
 //     addr = (o_c * ROW_SLOTS + g_y) * COL_SLOTS + g_x,緊密排列,不補到 2 的次方。
 //   每個 bank 一律開 OUT_CHANNELS * ROW_SLOTS * COL_SLOTS 格,邊界不整除時有些 bank 會空幾格。
 //   top_row_bank、left_col_bank:窗(這一拍 M x M 個候選框住的範圍)左上角那格的 bank,
-//   就是 y 軸、x 軸 CandidateAxis 的 min_bank,給 ConvSpikeSelect 決定讀的順序(Conv.md 第 4 節補充)。
+//   就是 y 軸、x 軸 CandidateAxis 的 min_bank,給 ConvSpikeSelect 決定讀的順序(convfire挑選.md 第 3 節)。
 //   只看事件座標,跟 out_channel、valid 無關。
 //////////////////////////////////////////////////////////////////////////////////
 

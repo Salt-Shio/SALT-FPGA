@@ -2,8 +2,8 @@
 
 候選照訓練端 salt_core.connectivity.conv.build_conv_structure 的做法:
 y、x 各用 _axis_candidates 算單軸候選,兩軸的 valid 做外積得到二維候選。
-再照 Conv.md 第 2 節的 banking 放到 bank (o_y mod M, o_x mod M),
-bank 內位址用 Conv.md 的公式從 o_y、o_x 直接算:
+再照 conv候選與bank位址.md 第 1 節的 banking 放到 bank (o_y mod M, o_x mod M),
+bank 內位址用 conv候選與bank位址.md 第 3 節的公式從 o_y、o_x 直接算:
     addr = (o_c * G_y + floor(o_y/M)) * G_x + floor(o_x/M),G_y = ceil(H_out/M),G_x = ceil(W_out/M)
 
 top_row_bank、left_col_bank 是窗左上角那格的 bank,用 gen_candidate_axis_ref.py 的 axis_min_bank 算,
@@ -53,7 +53,7 @@ def ref_file_name(kernel_size: int, stride: int, padding: int, out_rows: int, ou
 
 def bank_address(out_channel: int, out_y: int, out_x: int, bank_count: int, row_slots: int,
                  col_slots: int) -> int:
-    """Conv.md 第 2 節「bank 內部位址」。"""
+    """conv候選與bank位址.md 第 3 節。"""
     return (out_channel * row_slots + out_y // bank_count) * col_slots + out_x // bank_count
 
 

@@ -1,7 +1,7 @@
 """產生 tb_fc_spike_select.sv 用的參考答案。
 
 送出順序用訓練端 salt_core.stream.extract_output_events_fc 算:它是 FC 層 forward 把這一層的 spike 排成
-下一層事件流的函式,同一筆事件讓幾顆神經元同時 fire 時,照神經元編號由小到大(FC.md 第 4 節 ②)。
+下一層事件流的函式,同一筆事件讓幾顆神經元同時 fire 時,照神經元編號由小到大(SaltFC管線.md 第 2 節)。
 每個 case 是「第 y 列、這一列哪幾行還沒送」:做一個 n_out 顆神經元、只有一筆輸入事件的 spike_mask,
 在 y*n_col + x 的位置設成 fire,呼叫 extract_output_events_fc,前 n_real_events 筆的 event_source_idx
 就是預期送出的 i。最後一列空的位置(y*n_col + x >= n_out)上層會先遮成 0,不會亮。

@@ -2,8 +2,8 @@
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: ConvSpikeSelect
 // Description:
-//   在還沒送出的 fire 裡挑 (o_y, o_x) 最小的那一個(Conv.md 第 4 節),純組合邏輯。
-//   先比 o_y 再比 o_x,跟神經元編號 o_y*W_out + o_x 由小到大的順序相同(model_operation_quant.md 第 5 節)。
+//   在還沒送出的 fire 裡挑 (o_y, o_x) 最小的那一個(convfire挑選.md),純組合邏輯。
+//   先比 o_y 再比 o_x,跟神經元編號 o_y*W_out + o_x 由小到大的順序相同(模型運作/整數.md 第 5 節)。
 //
 //   窗:一筆事件在一個 o_c 的候選,在輸出面上剛好框住 M x M 格(每軸連續 M 個座標,邊界外的格子不是候選)。
 //   bank (r_y, r_x) = (o_y mod M, o_x mod M),窗裡每一格各在不同的 bank。

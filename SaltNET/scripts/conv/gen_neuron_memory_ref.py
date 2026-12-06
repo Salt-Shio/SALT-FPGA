@@ -3,7 +3,7 @@
 testbench 例化 CandidateGrid + NeuronMemory,讀寫位址都由 RTL 的 CandidateGrid 算。這裡用訓練端的候選規則
 (gen_candidate_grid_ref.py 的 axis_candidate_lists,訓練端 salt_core.connectivity.conv._axis_candidates)
 算每一步 (in_y, in_x, o_c) 每個 bank 的候選神經元 (o_c, o_y, o_x),bank 是 (o_y mod M, o_x mod M)。
-逐顆神經元記住 (V̂, t_last),排出每一拍的操作跟預期讀出值。時序照 Conv.md 5.2、5.3(讀取延遲 1 拍):
+逐顆神經元記住 (V̂, t_last),排出每一拍的操作跟預期讀出值。時序照 SaltConv管線.md 第 2 節(讀取延遲 1 拍):
 這拍讀的那一步,下一拍寫回;下一拍同時可以讀下一步。
 
 測試分五段(答案檔 cycle 行的 phase 欄位):

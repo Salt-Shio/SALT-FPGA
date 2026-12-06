@@ -1,8 +1,8 @@
 """產生 tb_candidate_axis.sv 用的參考答案。
 
-候選用訓練端 salt_core.connectivity.conv._axis_candidates 算,也就是 Conv.md 的字面定義:
+候選用訓練端 salt_core.connectivity.conv._axis_candidates 算,也就是模型運作/整數.md 第 4 節的字面定義:
 從 o_min 往上列 ceil(K/S) 個,檢查 o <= o_max、o >= 0、o < O_max,tap = i - o*S + P。
-再照 Conv.md 的 banking 放到 bank (o mod M),補上 bank_offset = floor(o/M)。
+再照 conv候選與bank位址.md 的 banking 放到 bank (o mod M),補上 bank_offset = floor(o/M)。
 
 min_bank 是窗(從 o_max 往左連續 M 格)最小座標 o_max-(M-1) 的 bank,用 axis_min_bank 的公式算;
 訓練端沒有窗這個概念,改用 check_min_bank_order 拿訓練端的合法候選確認:

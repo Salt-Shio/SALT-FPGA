@@ -6,7 +6,7 @@
 //   testbench 記一份「已經收進來、還沒送出去」的清單,每一拍(posedge 之前)檢查:
 //     out_valid = 清單不是空的(收進來的下一拍就要送,送走了就要放掉);
 //     out_valid=1 時 out_neuron、out_time 等於清單第一筆的 src、t(下游不收的拍子也比,值不能變);
-//     in_ready = 清單是空的,或下游這一拍收(寫在 FC.md 第 1 節的規則);
+//     in_ready = 清單是空的,或下游這一拍收(寫在 SaltFC Part 10 conv 轉 FC 轉接 spec 的規則);
 //     in_ready、out_valid 不是 X。
 //   清單就是事件的順序:掉資料、重複送、順序錯、換算錯都會在某一拍對不上。全部送完、清單空了之後再跑 3 拍,不能多送。
 //   只用一個 initial 流程:negedge 驅動輸入、#1 取樣檢查,posedge 後 #1 照這一拍的交握更新清單。

@@ -4,7 +4,7 @@ GENX320/fpga-projects-1.0.0
 docs/GENX320/Reference
 
 # 付費論文 PDF(僅供本機參考,不進版控)
-docs/SNN/Concept/reference/*.pdf
+docs/SNN/Reference/*.pdf
 
 # 本機 / 工具設定(跟機器/使用者綁定,不進公開 repo)
 .claude/

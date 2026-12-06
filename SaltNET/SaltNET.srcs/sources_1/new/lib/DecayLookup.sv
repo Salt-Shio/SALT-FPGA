@@ -2,7 +2,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: DecayLookup
 // Description:
-//   由這筆事件的時間 t 跟上一次更新的時間 t_last 算出衰減碼 A(Conv.md、FC.md 第 3 節 ①),純組合邏輯。
+//   由這筆事件的時間 t 跟上一次更新的時間 t_last 算出衰減碼 A(模型運作/整數.md 第 3 節 ①),純組合邏輯。
 //     Δt = t - t_last:Δt=0 不衰減(A=1.0);1 <= Δt <= Δt_max 查衰減表 A[Δt];Δt > Δt_max 時 A=0。
 //   輸出 decay_code 接 NeuronUpdate 的同名 port。
 //     conv 每顆神經元有自己的 t_last,每個 bank 一份,跟 NeuronUpdate 一對一。
@@ -10,7 +10,7 @@
 //   Δt 用 TIME_WIDTH 位元無號減法,得到 mod 2^TIME_WIDTH 的值:真實間隔小於 2^TIME_WIDTH 時就是真實的 Δt。
 //   隔更久才更新的神經元由上層處理(docs/SNN/Todo「時間處理」):conv 的掃描(SaltConv STALE_CLEAR)事先把它寫 0,
 //   電位 0 時 Δt 算成多少結果都一樣;FC 的過期標記(SaltFC STALE_CLEAR)讓下一筆事件不用這裡的結果,直接 A = 0。
-//   衰減表用 $readmemh 從 DECAY_FILE 載入,檔案格式見 Conv.md 第 3 節 ① 的「檔案格式」;
+//   衰減表用 $readmemh 從 DECAY_FILE 載入,檔案格式見 SaltConv Part 5 膜電位更新 spec;
 //   每一份 DecayLookup 各有一份,讀取是組合邏輯。
 //////////////////////////////////////////////////////////////////////////////////
 

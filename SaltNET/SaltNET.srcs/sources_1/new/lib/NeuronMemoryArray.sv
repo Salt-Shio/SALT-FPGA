@@ -3,7 +3,7 @@
 // Module Name: NeuronMemoryArray
 // Description:
 //   NeuronMemory 一個 bank 的記憶體陣列,只放陣列、寫入、讀出暫存器,推斷成一顆 BRAM(simple dual port)。
-//   讀:read_enable 那拍送 read_addr,READ_LATENCY 拍後 read_word 有效(R,Conv.md 5.5);
+//   讀:read_enable 那拍送 read_addr,READ_LATENCY 拍後 read_word 有效(R,SaltConv管線.md 第 3 節);
 //       READ_LATENCY = 1 只用 BRAM 的讀出暫存器,2 再用 BRAM 內建的輸出暫存器(DOB_REG),大於 2 多出的級是一般 FF;
 //       read_enable=0 時第一級保持上一次讀出的值;第二級起 shift_enable=1 才往後推,0 時保持。
 //   寫:write_enable 那拍的 posedge 寫入。

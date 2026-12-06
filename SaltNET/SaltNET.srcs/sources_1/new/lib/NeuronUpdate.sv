@@ -2,7 +2,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: NeuronUpdate
 // Description:
-//   一顆神經元收到一筆事件後的膜電位更新(Conv.md、FC.md 第 3 節 ②~④);① 的衰減碼 A 由 DecayLookup 算好接進來。
+//   一顆神經元收到一筆事件後的膜電位更新(模型運作/整數.md 第 3 節 ②~④);① 的衰減碼 A 由 DecayLookup 算好接進來。
 //   COMPUTE_LATENCY(C)= 1:純組合邏輯。
 //   COMPUTE_LATENCY = 2:② 之後切一排暫存器(存 D、q),② 是計算第 1 級,③④ 是計算第 2 級,
 //     第 2 級在輸入的下一拍出 spike、new_membrane。切點暫存器每拍都存,不接開關:
@@ -34,10 +34,10 @@ module NeuronUpdate #(
 
 	// 推導出來的位寬
 	localparam integer MEMBRANE_WIDTH = MEMBRANE_INT_WIDTH + MEMBRANE_FRAC_WIDTH,   // w
-	// A·V̂:A 在 0~1.0(0~2^f_a),乘 w 位元有號,f_a+w 位元有號放得下,round 加半格之後也放得下(Conv.md 第 3 節 ②);
+	// A·V̂:A 在 0~1.0(0~2^f_a),乘 w 位元有號,f_a+w 位元有號放得下,round 加半格之後也放得下(模型運作/整數.md 第 3 節 ②);
 	// 最負 -2^(f_a+w-1) 剛好是下限,最正 (2^(w-1)-1)·2^f_a + 2^(f_a-1) 比上限小
 	localparam integer PRODUCT_WIDTH  = DECAY_FRAC_WIDTH + MEMBRANE_WIDTH,
-	// U = D + (q << f_V):D 是 w 位元、q << f_V 是 b+f_V 位元,都有號,相加多 1 位(Conv.md 第 3 節 ③)
+	// U = D + (q << f_V):D 是 w 位元、q << f_V 是 b+f_V 位元,都有號,相加多 1 位(模型運作/整數.md 第 3 節 ③)
 	localparam integer SUM_WIDTH      = ((MEMBRANE_WIDTH > WEIGHT_WIDTH + MEMBRANE_FRAC_WIDTH)
 	                                     ? MEMBRANE_WIDTH : WEIGHT_WIDTH + MEMBRANE_FRAC_WIDTH) + 1
 )(

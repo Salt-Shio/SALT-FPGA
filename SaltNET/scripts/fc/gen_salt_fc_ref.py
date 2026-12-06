@@ -20,7 +20,7 @@
 硬體不做 catch-up,所以 testbench 比的是 catch-up 之前的 V̂。
 
 拍數:out_ready 一直是 1、輸入一直有時,從第一列算的那一拍到最後一列送完那一拍。
-算法跟 SaltConv 相同,o_c 換成列(FC.md 第 5 節 ⑦⑧),直接用 gen_salt_conv_ref.cycle_count:
+算法跟 SaltConv 相同,o_c 換成列(SaltFC管線.md 第 6、7 節),直接用 gen_salt_conv_ref.cycle_count:
 每列 max(1, k) 拍,不重疊時兩次讀之間隔 L 步,n_row <= L 時兩筆事件的第 0 列隔 L + 1 步。
 答案檔對 CYCLE_CONFIGS 裡每組 (R, C, OVERLAP) 各列一個拍數,testbench 照自己的參數挑。
 
@@ -210,7 +210,7 @@ class LayerModel:
             updates[event_index] = membrane
             last_time = int(t)
             overflow_count += int(np.sum(np.asarray(overflowed)))
-            # 同一筆事件照神經元編號由小到大送(FC.md 第 4 節 ②)
+            # 同一筆事件照神經元編號由小到大送(SaltFC管線.md 第 2 節)
             for neuron in np.flatnonzero(np.asarray(is_spiked)):
                 outputs.append((int(neuron), int(t)))
                 fire_counts[event_index, neuron // p.neurons_per_row] += 1
@@ -435,7 +435,7 @@ def synthetic_parameters(rng: np.random.Generator, params: ParamSet
     q[last_row] = np.abs(q[last_row])
     thresholds[last_row] = low_thresholds[last_row]
     # n_row = 1 時唯一的列就是最後一列:每筆都 fire 歸零的話膜電位永遠是 0,連續兩筆事件讀寫同一列時
-    # 讀到舊值也看不出來(FC.md 第 5 節 ⑧ 的反向測試抓不到)。改成權重至少 1、門檻比單筆權重的上限高,
+    # 讀到舊值也看不出來(SaltFC管線.md 第 7 節的反向測試抓不到)。改成權重至少 1、門檻比單筆權重的上限高,
     # 累積幾筆事件才 fire,膜電位帶著非 0 的值跨事件(同 gen_salt_conv_ref.py 的 OC = 1)。
     if params.row_count == 1:
         q = np.maximum(q, 1)

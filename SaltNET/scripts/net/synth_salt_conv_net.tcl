@@ -1,7 +1,7 @@
 # Synthesis + implementation (opt, place, route) of the two-layer SaltConvNet (trained conv1 -> conv2), to measure
 # timing and resources. Non-project mode: it does not touch SaltNET.xpr, so it can run while a simulation runs.
-# The shared flow is in scripts/synth_common.tcl; the flow and every option are explained in
-# docs/SNN/Concept/Layer-RTL/SaltConvSynthFlow.md.
+# The shared flow is in scripts/synth_common.tcl; general notes (how to read the reports,
+# pitfalls) are in the development guide listed in docs/SNN/workflow.md.
 # Usage (PowerShell; the run directory is under SaltNET.runs, which is not version controlled):
 #   cd D:\Project\SALT-FPGA\SaltNET\SaltNET.runs
 #   vivado -mode batch -source D:/Project/SALT-FPGA/SaltNET/scripts/net/synth_salt_conv_net.tcl -tclargs saturate 4.8

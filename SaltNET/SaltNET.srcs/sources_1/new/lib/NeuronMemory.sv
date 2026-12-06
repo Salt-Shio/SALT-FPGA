@@ -3,14 +3,14 @@
 // Module Name: NeuronMemory
 // Description:
 //   神經元記憶體,conv、FC 共用:清除 + 一顆 BRAM(simple dual port),一個讀 port、一個寫 port,位址各自獨立。
-//     conv:一個 bank,每格存 {t_last, V̂}(Conv.md 第 2 節「神經元」),上層例化 M x M 份
-//     FC  :每格存一列 n_col 顆的 V̂(FC.md 第 2 節「神經元」),上層例化 1 份
+//     conv:一個 bank,每格存 {t_last, V̂}(SaltConv Part 4 神經元記憶體與清除 spec),上層例化 M x M 份
+//     FC  :每格存一列 n_col 顆的 V̂(SaltFC Part 5 神經元與門檻記憶體 spec),上層例化 1 份
 //   寬字怎麼打包、切段由上層決定(conv、FC 都在 generate 區塊裡),這裡只認 WORD_WIDTH 位元的字。
 //     讀:read_enable 那拍送 read_addr,READ_LATENCY 拍後 read_word 有效(R);
 //         read_enable=0 時保持上一次讀出的值;R >= 2 時第二級起 shift_enable=1 才往後推。
 //     寫:write_enable 那拍的 posedge 寫入。
 //   同一拍讀、寫同一個位址時,讀出的值不保證,上層要避開。
-//   清除(Conv.md、FC.md 第 2 節「清除」):clearing、clear_addr 由 NeuronMemoryClear 給,一層共用一份;
+//   清除(SaltConv Part 4、SaltFC Part 5 spec):clearing、clear_addr 由 NeuronMemoryClear 給,一層共用一份;
 //   clearing=1 的每個 posedge 把 clear_addr 那一格寫 0,外部寫入一律忽略。
 //   上層保證 read_addr、write_addr 小於 DEPTH,超出時讀寫的結果不保證。
 //   這一層只放清除;陣列和讀出暫存器在 lib/NeuronMemoryArray(BRAM 輸出暫存器怎麼保證併入,見那個檔頭)。

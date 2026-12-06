@@ -1,7 +1,7 @@
 # Shared flow of the synth_*.tcl scripts of the SaltNET project (scripts/net): synthesis + implementation
 # (opt, place, route) of one top, out-of-context, to measure timing and resources. Non-project mode: it does not
 # touch SaltNET.xpr, so it can run while a simulation runs.
-# The flow and every option are explained in docs/SNN/Concept/Layer-RTL/SaltConvSynthFlow.md.
+# General notes (how to read the reports, pitfalls) are in the development guide listed in docs/SNN/workflow.md.
 # Sourced by each synth_*.tcl; not meant to be run on its own. A synth_*.tcl calls, in this order:
 #   synth_arguments $argv                       -> version, period, synth_only, stale_clear
 #   synth_enter_run_dir <directory name>        (under the directory Vivado was started in; synth_run_name builds it)

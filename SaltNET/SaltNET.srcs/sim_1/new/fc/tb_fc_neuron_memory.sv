@@ -2,7 +2,7 @@
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: tb_fc_neuron_memory
 // Description:
-//   NeuronMemoryClear + lib/NeuronMemory 用 FC 的參數驗證(FC.md 第 2 節「神經元」):
+//   NeuronMemoryClear + lib/NeuronMemory 用 FC 的參數驗證(SaltFC Part 5 神經元與門檻記憶體 spec):
 //   深 n_row、每格一列 n_col 顆的 V̂,第 x 行從第 x*w bit 起;切段寫在這裡(SaltFC 每行的 generate 區塊裡是同一個寫法)。
 //   寫入值由 testbench 自己產生(neuron_value),不用答案檔。流程一個 initial,依序:
 //     1 reset:negedge 拉低 rst_n,HOLD_CYCLES 拍後在 negedge 放開;每個 posedge 之前 clearing 要是 1,

@@ -2,17 +2,17 @@
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: SaltFC
 // Description:
-//   事件驅動 FC 層。設計依據見 docs/SNN/Concept/Layer-RTL/FC.md(管線:第 5 節)。
-//   名稱用描述性完整拼字,行尾註解標 FC.md 的數學符號。
+//   事件驅動 FC 層。設計依據見 docs/SNN/Plan/SaltFC-Spec/ 各 Part 的 spec,管線的推導見 docs/SNN/Concept/電路/SaltFC管線.md。
+//   名稱用描述性完整拼字,行尾註解標 Concept 文件的數學符號。
 //   SaltFC Part 9 完成(管線、fire 的送出與停住、膜電位輸出)。
-//   膜電位輸出只有 valid、沒有 ready(FC.md 第 6 節 ④):每寫回一列送一筆,這一層不因為它停住;
+//   膜電位輸出只有 valid、沒有 ready(FC膜電位輸出.md 第 1 節):每寫回一列送一筆,這一層不因為它停住;
 //   存每顆最新值、標出一筆更新完的那一拍在層外的 FCMembraneRegister。
 //
 //   n_out 顆神經元照編號逐列排,每列 n_col 顆,一拍處理一列;一筆事件從第 0 列做到第 n_row-1 列。
 //   SystemVerilog 不能照 parameter 拿掉 port:SPIKE_OUTPUT = 0 時 spike 輸出埠的 out_valid 固定 0,
 //   MEMBRANE_OUTPUT = 0 時膜電位輸出埠的 membrane_valid 固定 0,合成時修剪掉。
 //
-//   讀位址送出後 READ_LATENCY(R)拍資料才出來;COMPUTE_LATENCY(C)= 2 時計算再分兩級(FC.md 第 5 節 ⑤)。
+//   讀位址送出後 READ_LATENCY(R)拍資料才出來;COMPUTE_LATENCY(C)= 2 時計算再分兩級(SaltFC管線.md 第 4 節)。
 //   讀位址送出後第 p 拍,這一列在「管線位置 p」(p = 1..L,L = R + C - 1):
 //     位置 R 是計算第 1 級(讀出的資料在這一拍出來),位置 L 是計算第 2 級(寫回、送 fire);C = 1 時兩個是同一個。
 //   OVERLAP = 0:前一列到位置 L 才送下一列的讀位址,一列占 (L-1) + max(1, k) 拍。
@@ -54,11 +54,11 @@ module SaltFC #(
 	parameter bit SATURATE         = 1,   // 1:飽和,0:繞回
 	parameter bit SHARED_THRESHOLD = 0,   // 1:整層一個門檻(權重 per-tensor),編譯期常數;0:每顆一個(per-channel),門檻 BRAM
 
-	// 兩個輸出各自的開關(FC.md 第 6 節 ②)
+	// 兩個輸出各自的開關(SaltFC Part 9 膜電位輸出 spec)
 	parameter bit SPIKE_OUTPUT    = 1,   // 1:判斷 fire、送 spike;0:不 fire,沒有門檻 BRAM
 	parameter bit MEMBRANE_OUTPUT = 0,   // 1:每寫回一列送出這一列的 V̂_new
 
-	// 訓練出來的資料,用 $readmemh 載入,格式見 FC.md 第 2 節「權重」「門檻」、第 3 節 ①
+	// 訓練出來的資料,用 $readmemh 載入,格式見 SaltFC Part 1 訓練端匯出、SaltConv Part 5 膜電位更新 spec
 	// 不寫型別:Vivado 不支援 SystemVerilog string 型別參數,也不支援空字串參數(UG901)
 	parameter WEIGHT_FILE    = "weight.mem",      // 權重寬字,位址 y*n_in + src,每字 NEURONS_PER_ROW*WEIGHT_WIDTH bits
 	parameter THRESHOLD_FILE = "threshold.mem",   // 門檻寬字,位址 y,每字 NEURONS_PER_ROW*MEMBRANE_WIDTH bits;SHARED_THRESHOLD = 1 時只有一行,MEMBRANE_WIDTH bits;SPIKE_OUTPUT = 0 時不讀
@@ -67,7 +67,7 @@ module SaltFC #(
 	// 輸入 FIFO
 	parameter integer FIFO_DEPTH = 16,
 
-	// 管線(FC.md 第 5 節 ⑤、⑦)
+	// 管線(SaltFC管線.md 第 4、6 節)
 	parameter integer READ_LATENCY    = 1,   // R,送讀位址到資料可用的拍數;2 = 開 BRAM 輸出暫存器
 	parameter integer COMPUTE_LATENCY = 1,   // C,計算級數:1 或 2(2 = 在第 3 節 ② 之後切開)
 	parameter bit     OVERLAP         = 0,   // 1:列跟列重疊,下一列先讀、前一列還在算
@@ -174,7 +174,7 @@ module SaltFC #(
 		end
 	end
 
-	// 兩個時間暫存器:這筆的 t、上一筆的 t(也就是這筆的 t_last,整層共用,FC.md 第 2 節「t_last」)。
+	// 兩個時間暫存器:這筆的 t、上一筆的 t(也就是這筆的 t_last,整層共用,FC神經元排列.md 第 4 節)。
 	// 換事件時一起往後推一格:新的 t 從 FIFO 來,原本的 t 變成新事件的 t_last。
 	// 要 reset:conv 的 t_last 存在神經元記憶體裡跟著清除歸 0,FC 的存在這裡;
 	// t_last 的基準是樣本開始,reset 後 event_time = 0,第一筆事件拿到的 t_last 就是 0
@@ -229,7 +229,7 @@ module SaltFC #(
 	// 2 下一列是誰、讀位址(下一列是誰只看暫存器和 FIFO;讀取開關見下面)
 	// ===============================================================
 	// 上一次讀的列、下一列:下一列 = 上一次 + 1(或新事件的第 0 列),讀下一列時 上一次 ← 下一列。
-	// y*n_col 跟 y 一起走,用累加不用乘法:下一列加 n_col,新事件歸 0(FC.md 第 4 節 ③)
+	// y*n_col 跟 y 一起走,用累加不用乘法:下一列加 n_col,新事件歸 0(SaltFC管線.md 第 2 節「送出格式」)
 	logic [ROW_INDEX_WIDTH-1:0]  last_read_row;         // 上一次讀的 y
 	logic [OUT_NEURON_WIDTH-1:0] last_read_row_base;    // 上一次讀的 y*n_col
 	logic [ROW_INDEX_WIDTH-1:0]  read_row;              // 下一列的 y
@@ -282,7 +282,7 @@ module SaltFC #(
 	// ===============================================================
 	// 沒停住的拍子整排往後推一格,位置 1 放這一拍讀的列(沒讀就是空的);停住時全部不動。
 	// 位置 R 用 t、t_last、過期標記算 A;位置 L 用其他的:寫回位址 y、空位置遮罩和送出用的 y*n_col、送出的 t。
-	// t_last 也要跟著帶(conv 不用,conv 的 t_last 跟 V̂ 一起讀出來):列重疊時,時間暫存器可能已經換成下一筆事件(FC.md 第 5 節 ⑥);
+	// t_last 也要跟著帶(conv 不用,conv 的 t_last 跟 V̂ 一起讀出來):列重疊時,時間暫存器可能已經換成下一筆事件(SaltFC管線.md 第 5 節);
 	// 過期標記同理,同一筆事件的每一列都要用到同一個標記
 	logic                        pipe_valid           [1:PIPELINE_DEPTH];   // 這個位置有列
 	logic [ROW_INDEX_WIDTH-1:0]  pipe_row             [1:PIPELINE_DEPTH];   // y
@@ -496,7 +496,7 @@ module SaltFC #(
 	// ===============================================================
 	// 5 送出、做完沒、換不換
 	// ===============================================================
-	// 膜電位輸出(FC.md 第 6 節 ③~⑤):算的那一拍(寫回那一拍)把這一列存進一級輸出暫存器,下一拍送出。
+	// 膜電位輸出(SaltFC Part 9 膜電位輸出 spec):算的那一拍(寫回那一拍)把這一列存進一級輸出暫存器,下一拍送出。
 	// 沒有 ready,不併進 stall;停住的拍子不寫回,也不再送
 	if (!MEMBRANE_OUTPUT) begin : no_membrane_output
 		assign membrane_valid    = 1'b0;
@@ -529,7 +529,7 @@ module SaltFC #(
 		assign out_neuron = '0;
 		assign out_time   = '0;
 	end else begin : spike_output
-		// fire:這一拍要挑的、挑完剩下的、剩下的存起來下一拍再挑(FC.md 第 4 節 ①、第 5 節 ③④)
+		// fire:這一拍要挑的、挑完剩下的、剩下的存起來下一拍再挑(SaltFC管線.md 第 2、3 節)
 		logic [NEURONS_PER_ROW-1:0] pending;        // 這一拍還沒送出的 fire
 		logic [NEURONS_PER_ROW-1:0] pending_left;   // 這一拍做完剩下的
 		logic [NEURONS_PER_ROW-1:0] bitmask;        // 位置 L 的列之前的拍子沒送出的 fire
@@ -613,7 +613,7 @@ module SaltFC #(
 		assign wait_previous_row = 1'b0;
 	end
 
-	// 讀寫衝突(n_row <= L):新事件的列跟上一筆事件同一列讀寫同一個位址,兩個要隔 L + 1 步(FC.md 第 5 節 ⑧)。
+	// 讀寫衝突(n_row <= L):新事件的列跟上一筆事件同一列讀寫同一個位址,兩個要隔 L + 1 步(SaltFC管線.md 第 7 節)。
 	// 同一筆事件的列一步接一步送,所以只要比第 0 列:上一筆的第 0 列還在管線裡(位置 1..L)就不送,
 	// 位置 L 停住的拍子也算(n_row = 1 時那幾拍其實已經寫回,為了只留一套規則照樣等)
 	logic read_conflict;
