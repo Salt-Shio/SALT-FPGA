@@ -1,7 +1,7 @@
 """產生 tb_neuron_memory.sv 用的參考答案。
 
-testbench 例化 CandidateGrid + NeuronMemory,讀寫位址都由 RTL 的 CandidateGrid 算。這裡用訓練端的候選規則
-(gen_candidate_grid_ref.py 的 axis_candidate_lists,訓練端 salt_core.connectivity.conv._axis_candidates)
+testbench 例化 CandidateGrid + NeuronMemory,讀寫位址都由 RTL 的 CandidateGrid 算。這裡用候選規則
+(gen_candidate_grid_ref.py 的 axis_candidate_lists,reference_model.axis_candidates)
 算每一步 (in_y, in_x, o_c) 每個 bank 的候選神經元 (o_c, o_y, o_x),bank 是 (o_y mod M, o_x mod M)。
 逐顆神經元記住 (V̂, t_last),排出每一拍的操作跟預期讀出值。時序照 SaltConv管線.md 第 2 節(讀取延遲 1 拍):
 這拍讀的那一步,下一拍寫回;下一拍同時可以讀下一步。
@@ -33,11 +33,9 @@ testbench 例化 CandidateGrid + NeuronMemory,讀寫位址都由 RTL 的 Candida
 
 用法(WSL,conda 環境 jax,在 scripts/conv 目錄執行,要 import 同目錄的 gen_candidate_grid_ref.py):
     python gen_neuron_memory_ref.py \
-        --training-repo /mnt/d/Project/Spiking-Affine-Lazy-Training \
         --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/conv/ref
 """
 import argparse
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -187,21 +185,19 @@ class ReferenceBuilder:
         return self.lines + [f"end {self.cycle_count} {self.check_count}"]
 
 
-def build_reference_lines(axis_candidates, kernel_size: int, stride: int, padding: int, out_rows: int,
+def build_reference_lines(kernel_size: int, stride: int, padding: int, out_rows: int,
                           out_cols: int, out_channels: int, y_width: int, x_width: int, membrane_width: int,
                           time_width: int) -> list[str]:
     bank_count = (kernel_size + stride - 1) // stride
-    candidate_count = (kernel_size - 1) // stride + 1   # 訓練端的寫法,跟 ceil(K/S) 相同
+    candidate_count = (kernel_size - 1) // stride + 1   # ceil(K/S) 的整數寫法
     if candidate_count != bank_count:
         raise RuntimeError(f"候選數 {candidate_count} 跟 bank 數 {bank_count} 不一致")
     row_slots = (out_rows + bank_count - 1) // bank_count
     col_slots = (out_cols + bank_count - 1) // bank_count
     bank_depth = out_channels * row_slots * col_slots
 
-    row_candidates = axis_candidate_lists(axis_candidates, y_width, kernel_size, stride, padding,
-                                          candidate_count, out_rows)
-    col_candidates = axis_candidate_lists(axis_candidates, x_width, kernel_size, stride, padding,
-                                          candidate_count, out_cols)
+    row_candidates = axis_candidate_lists(y_width, kernel_size, stride, padding, candidate_count, out_rows)
+    col_candidates = axis_candidate_lists(x_width, kernel_size, stride, padding, candidate_count, out_cols)
 
     def make_step(in_y: int, in_x: int, out_channel: int) -> tuple:
         return (in_y, in_x, out_channel,
@@ -239,21 +235,12 @@ def build_reference_lines(axis_candidates, kernel_size: int, stride: int, paddin
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--training-repo", required=True, type=Path,
-                        help="Spiking-Affine-Lazy-Training 的根目錄")
     parser.add_argument("--out-dir", required=True, type=Path, help="參考答案輸出目錄")
     args = parser.parse_args()
 
-    # 運算量很小,固定用 CPU,不去佔 GPU 記憶體(GPU 可能正在跑訓練)
-    import jax
-    jax.config.update("jax_platforms", "cpu")
-
-    sys.path.insert(0, str(args.training_repo.resolve()))
-    from salt_core.connectivity.conv import _axis_candidates
-
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for params in PARAM_SETS:
-        lines = build_reference_lines(_axis_candidates, *params)
+        lines = build_reference_lines(*params)
         out_path = args.out_dir / ref_file_name(*params)
         out_path.write_text("".join(f"{line}\n" for line in lines), encoding="ascii")
         print(f"{out_path.name}: {lines[-1]}")

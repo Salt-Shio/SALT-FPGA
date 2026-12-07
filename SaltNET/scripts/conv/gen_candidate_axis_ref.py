@@ -1,11 +1,11 @@
 """產生 tb_candidate_axis.sv 用的參考答案。
 
-候選用訓練端 salt_core.connectivity.conv._axis_candidates 算,也就是模型運作/整數.md 第 4 節的字面定義:
+候選用 reference_model.axis_candidates 算,也就是模型運作/整數.md 第 4 節的字面定義:
 從 o_min 往上列 ceil(K/S) 個,檢查 o <= o_max、o >= 0、o < O_max,tap = i - o*S + P。
 再照 conv候選與bank位址.md 的 banking 放到 bank (o mod M),補上 bank_offset = floor(o/M)。
 
 min_bank 是窗(從 o_max 往左連續 M 格)最小座標 o_max-(M-1) 的 bank,用 axis_min_bank 的公式算;
-訓練端沒有窗這個概念,改用 check_min_bank_order 拿訓練端的合法候選確認:
+窗是硬體的概念,規格沒有,改用 check_min_bank_order 拿合法候選確認:
 從 min_bank 往後循環的 bank 順序,就是座標由小到大(ConvSpikeSelect 不比座標的前提)。
 
 每組參數輸出一個文字檔,一行一個 in_coord,欄位以空白分隔:
@@ -14,7 +14,6 @@ min_bank 是窗(從 o_max 往左連續 M 格)最小座標 o_max-(M-1) 的 bank,�
 
 用法(WSL,conda 環境 jax):
     python gen_candidate_axis_ref.py \
-        --training-repo /mnt/d/Project/Spiking-Affine-Lazy-Training \
         --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/conv/ref
 """
 import argparse
@@ -22,6 +21,9 @@ import sys
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # scripts/:reference_model.py
+from reference_model import axis_candidates  # noqa: E402
 
 # (KERNEL_SIZE, STRIDE, PADDING, OUT_SIZE, IN_COORD_WIDTH),跟 run_tb_candidate_axis.tcl 的清單一致
 PARAM_SETS = [
@@ -57,22 +59,16 @@ def check_min_bank_order(out_coords: list[int], min_bank: int, bank_count: int, 
                            f"照 bank 循環的順序 {by_bank} 跟依座標 {by_coord} 不同")
 
 
-def build_reference_rows(axis_candidates, kernel_size: int, stride: int, padding: int,
+def build_reference_rows(kernel_size: int, stride: int, padding: int,
                          out_size: int, in_coord_width: int) -> list[str]:
     """窮舉 in_coord = 0 ~ 2^in_coord_width - 1,回傳每一行的文字。"""
-    import jax.numpy as jnp
-
     bank_count = (kernel_size + stride - 1) // stride
-    candidate_count = (kernel_size - 1) // stride + 1   # 訓練端的寫法,跟 ceil(K/S) 相同
+    candidate_count = (kernel_size - 1) // stride + 1   # ceil(K/S) 的整數寫法
     if candidate_count != bank_count:
         raise RuntimeError(f"候選數 {candidate_count} 跟 bank 數 {bank_count} 不一致")
 
     in_coords = np.arange(2 ** in_coord_width, dtype=np.int32)
-    out_coords, valids, taps = axis_candidates(jnp.asarray(in_coords), kernel_size, stride,
-                                               padding, candidate_count, out_size)
-    out_coords = np.asarray(out_coords)
-    valids = np.asarray(valids)
-    taps = np.asarray(taps)
+    out_coords, valids, taps = axis_candidates(in_coords, kernel_size, stride, padding, candidate_count, out_size)
 
     rows = []
     for row_idx, in_coord in enumerate(in_coords):
@@ -101,21 +97,12 @@ def build_reference_rows(axis_candidates, kernel_size: int, stride: int, padding
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--training-repo", required=True, type=Path,
-                        help="Spiking-Affine-Lazy-Training 的根目錄")
     parser.add_argument("--out-dir", required=True, type=Path, help="參考答案輸出目錄")
     args = parser.parse_args()
 
-    # 運算量很小,固定用 CPU,不去佔 GPU 記憶體(GPU 可能正在跑訓練)
-    import jax
-    jax.config.update("jax_platforms", "cpu")
-
-    sys.path.insert(0, str(args.training_repo.resolve()))
-    from salt_core.connectivity.conv import _axis_candidates
-
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for params in PARAM_SETS:
-        rows = build_reference_rows(_axis_candidates, *params)
+        rows = build_reference_rows(*params)
         out_path = args.out_dir / ref_file_name(*params)
         out_path.write_text("\n".join(rows) + "\n", encoding="ascii")
         print(f"{out_path.name}: {len(rows)} 行")

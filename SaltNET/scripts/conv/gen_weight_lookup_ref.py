@@ -1,13 +1,13 @@
 """產生 tb_weight_lookup.sv 用的參考答案,人工參數組另外產生權重檔。
 
-每組 (o_c, c)、每個事件座標 (y, x),用訓練端的候選規則算出每個 bank 的 valid 跟 (k_y, k_x),
+每組 (o_c, c)、每個事件座標 (y, x),用候選規則算出每個 bank 的 valid 跟 (k_y, k_x),
 答案是 q[o_c, c, k_y, k_x]。候選規則用 gen_candidate_grid_ref.py 的 axis_candidate_lists
-(訓練端 salt_core.connectivity.conv._axis_candidates),bank 是 (o_y mod M, o_x mod M)。
-- 訓練端的 conv 層:q 從量化資料夾的 model.npz 讀。繞回版、飽和版的 q 要相同(兩版只差暫存器寬度),
-  不同就報錯。權重檔用 SaltNET.srcs/sources_1/mem/<量化資料夾>/<層名>_weight.mem(訓練端
-  tools/export_fpga.py 匯出的),這裡不產生。
-- 人工參數組:隨機產生 q,前兩個碼固定成 b 位元二補數的上下界,用訓練端
-  salt_core.fpga_export.conv_weight_lines 寫成權重檔,跟答案放在同一個目錄。
+(reference_model.axis_candidates),bank 是 (o_y mod M, o_x mod M)。
+- 訓練端的 conv 層:權重碼從量化資料夾的量化模型檔讀。繞回版、飽和版的權重碼要相同(兩版只差暫存器寬度),
+  不同就報錯。權重檔用 SaltNET.srcs/sources_1/mem/<量化資料夾>/<層名>_weight.mem(export_mem.py
+  匯出的),這裡不產生。
+- 人工參數組:隨機產生 q,前兩個碼固定成 b 位元二補數的上下界,用
+  fpga_export.conv_weight_lines 寫成權重檔,跟答案放在同一個目錄。
 
 答案檔一行一組 (o_c, c, y, x),o_c、c、in_y、in_x 由外到內窮舉,欄位以空白分隔:
     out_channel in_channel in_y in_x  [bank (0,0)] [bank (0,1)] ... [bank (M-1,M-1)]
@@ -28,7 +28,8 @@ import numpy as np
 from gen_candidate_grid_ref import axis_candidate_lists
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # scripts/:quant_versions.py
-from quant_versions import QUANT_RUN_DIR, SATURATE_VERSION, WRAP_VERSION  # noqa: E402
+from fpga_export import conv_weight_lines  # noqa: E402
+from quant_versions import SATURATE_VERSION, WRAP_VERSION, load_quant_model_of  # noqa: E402
 
 # 量化資料夾,換權重改 quant_versions.txt
 QUANT_VERSIONS = [WRAP_VERSION, SATURATE_VERSION]
@@ -68,22 +69,18 @@ def event_banks(kernel_size: int, stride: int, padding: int, out_rows: int, out_
 
     回傳 banks[in_y * 2^x_width + in_x][r_y][r_x]。
     """
-    from salt_core.connectivity.conv import _axis_candidates
-
     bank_count = (kernel_size + stride - 1) // stride
-    candidate_count = (kernel_size - 1) // stride + 1   # 訓練端的寫法,跟 ceil(K/S) 相同
+    candidate_count = (kernel_size - 1) // stride + 1   # ceil(K/S) 的整數寫法
     if candidate_count != bank_count:
         raise RuntimeError(f"候選數 {candidate_count} 跟 bank 數 {bank_count} 不一致")
-    row_candidates = axis_candidate_lists(_axis_candidates, y_width, kernel_size, stride, padding,
-                                          candidate_count, out_rows)
-    col_candidates = axis_candidate_lists(_axis_candidates, x_width, kernel_size, stride, padding,
-                                          candidate_count, out_cols)
+    row_candidates = axis_candidate_lists(y_width, kernel_size, stride, padding, candidate_count, out_rows)
+    col_candidates = axis_candidate_lists(x_width, kernel_size, stride, padding, candidate_count, out_cols)
 
     all_banks = []
     for in_y, y_candidates in enumerate(row_candidates):
         for in_x, x_candidates in enumerate(col_candidates):
             banks = [[None] * bank_count for _ in range(bank_count)]
-            # 兩軸都合法才是候選,跟 build_conv_structure 的 valid_y & valid_x 相同
+            # 兩軸都合法才是候選
             for out_y, tap_y in y_candidates:
                 for out_x, tap_x in x_candidates:
                     row_bank = out_y % bank_count
@@ -116,16 +113,17 @@ def reference_rows(q: np.ndarray, all_banks: list, y_width: int, x_width: int) -
     return rows
 
 
-def trained_q(load_quantized, training_repo: Path, layer_name: str, shape: tuple[int, ...]) -> np.ndarray:
-    """兩個量化資料夾裡這層的 q,確認形狀對、兩版相同後回傳。"""
+def trained_q(training_repo: Path, layer_name: str, shape: tuple[int, ...]) -> np.ndarray:
+    """兩個量化資料夾裡這層的權重碼,確認形狀對、兩版相同後回傳 q[o_c, c, k_y, k_x]。
+
+    shape 是 (OC, C, K, K),量化模型檔存的是 (OC, C*K*K),第 c*K*K + k_y*K + k_x 格。
+    """
     versions_q = []
     for version in QUANT_VERSIONS:
-        model = load_quantized(training_repo / QUANT_RUN_DIR / version / "model.npz")
-        layer_index = [layer.name for layer in model.network.layers].index(layer_name)
-        q = np.asarray(model.params[layer_index].q)
-        if q.shape != shape:
-            raise RuntimeError(f"{version} 的 {layer_name} q 形狀 {q.shape},參數組要 {shape}")
-        versions_q.append(q)
+        weight_codes = np.asarray(load_quant_model_of(training_repo, version).params[layer_name].weight_codes)
+        if weight_codes.shape != (shape[0], shape[1] * shape[2] * shape[3]):
+            raise RuntimeError(f"{version} 的 {layer_name} 權重碼形狀 {weight_codes.shape},參數組要 {shape}")
+        versions_q.append(weight_codes.reshape(shape))
     for version, q in zip(QUANT_VERSIONS[1:], versions_q[1:]):
         if not np.array_equal(q, versions_q[0]):
             raise RuntimeError(f"{layer_name} 的 q 在 {QUANT_VERSIONS[0]} 跟 {version} 不同")
@@ -160,7 +158,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--training-repo", required=True, type=Path,
-                        help="Spiking-Affine-Lazy-Training 的根目錄")
+                        help="訓練端(Spiking-Affine-Lazy-Training)的根目錄")
     parser.add_argument("--out-dir", required=True, type=Path, help="參考答案輸出目錄")
     args = parser.parse_args()
 
@@ -170,8 +168,6 @@ def main() -> None:
 
     training_repo = args.training_repo.resolve()
     sys.path.insert(0, str(training_repo))
-    from salt_core.fpga_export import conv_weight_lines
-    from salt_core.io import load_quantized
 
     all_sets = [params for _, params in TRAINED_LAYERS] + SYNTHETIC_SETS
     stems = [ref_file_stem(*params) for params in all_sets]
@@ -181,8 +177,7 @@ def main() -> None:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for layer_name, params in TRAINED_LAYERS:
         kernel_size, _, _, _, _, in_channels, out_channels, _, _, _ = params
-        q = trained_q(load_quantized, training_repo, layer_name,
-                      (out_channels, in_channels, kernel_size, kernel_size))
+        q = trained_q(training_repo, layer_name, (out_channels, in_channels, kernel_size, kernel_size))
         ref_path = write_reference(args.out_dir, params, q)
         print(f"{ref_path.name}: {layer_name}")
 
@@ -191,7 +186,7 @@ def main() -> None:
         kernel_size, _, _, _, _, in_channels, out_channels, _, _, weight_width = params
         q = synthetic_q(rng, (out_channels, in_channels, kernel_size, kernel_size), weight_width)
         ref_path = write_reference(args.out_dir, params, q)
-        write_lines(args.out_dir / f"{ref_file_stem(*params)}_weight.mem", conv_weight_lines(q, weight_width))
+        write_lines(args.out_dir / f"{ref_file_stem(*params)}_weight.mem", conv_weight_lines(q.reshape(out_channels, -1), in_channels, kernel_size, weight_width))
         print(f"{ref_path.name}: 人工參數")
 
 
