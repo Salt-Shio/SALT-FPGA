@@ -115,7 +115,7 @@ class NeuronModel:
     def update(self, weight_code, membrane, last_time, event_time, threshold) -> tuple[np.ndarray, np.ndarray]:
         """(spike, new_membrane)。"""
         decay_code, is_same_time = self._decay(last_time, event_time)
-        _, spike, new_membrane = neuron_update(weight_code, membrane, decay_code, is_same_time, threshold,
+        _, spike, new_membrane, _ = neuron_update(weight_code, membrane, decay_code, is_same_time, threshold,
                                                **self.kwargs)
         return spike, new_membrane
 

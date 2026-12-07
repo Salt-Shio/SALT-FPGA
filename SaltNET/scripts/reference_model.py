@@ -58,8 +58,8 @@ def decay_lookup(delta_time: np.ndarray, decay_table: np.ndarray) -> tuple[np.nd
 
 def neuron_update(weight_code: np.ndarray, membrane: np.ndarray, decay_code: np.ndarray, is_same_time: np.ndarray,
                   threshold: np.ndarray | None, *, f_a: int, f_V: int, membrane_width: int, round_mode: str,
-                  overflow_mode: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """一筆事件的整數更新,回傳 (fitted, spike, new_membrane)。
+                  overflow_mode: str) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """一筆事件的整數更新,回傳 (fitted, spike, new_membrane, overflowed)。
 
     規格:模型運作/整數.md 第 3 節 ②~④:
         D = r(A * V̂),同一毫秒時 D = V̂,r 是 (x + c) >> f_a,round 的 c = 2^(f_a-1)、truncate 的 c = 0
@@ -67,6 +67,7 @@ def neuron_update(weight_code: np.ndarray, membrane: np.ndarray, decay_code: np.
         V̂' = 把 U 寫回 membrane_width 位元有號暫存器:wrap 取低位元(超出時翻號)、saturate 夾在上下限
         spike = V̂' >= 門檻(比的是溢位處理之後的值),fire 時 new_membrane = 0,否則 V̂'
     threshold 是 None 時不 fire,new_membrane = V̂'。fitted 就是 V̂'。
+    overflowed 是布林陣列:U 超出暫存器範圍(兩種溢位處理都算)。
     輸入都是整數陣列(同形狀),round_mode 是 "round" 或 "truncate",overflow_mode 是 "wrap" 或 "saturate"。
     """
     weight_code = np.asarray(weight_code, dtype=np.int64)
@@ -75,12 +76,13 @@ def neuron_update(weight_code: np.ndarray, membrane: np.ndarray, decay_code: np.
     decayed = np.where(is_same_time, membrane, (np.asarray(decay_code, dtype=np.int64) * membrane + correction) >> f_a)
     unfitted = decayed + weight_code * (1 << f_V)
     half = 1 << (membrane_width - 1)
+    overflowed = (unfitted < -half) | (unfitted >= half)
     if overflow_mode == "saturate":
         fitted = np.clip(unfitted, -half, half - 1)
     else:
         low_bits = unfitted & ((1 << membrane_width) - 1)
         fitted = np.where(low_bits >= half, low_bits - (1 << membrane_width), low_bits)
     if threshold is None:
-        return fitted, np.zeros_like(fitted), fitted
+        return fitted, np.zeros_like(fitted), fitted, overflowed
     spike = (fitted >= np.asarray(threshold, dtype=np.int64)).astype(np.int64)
-    return fitted, spike, np.where(spike == 1, 0, fitted)
+    return fitted, spike, np.where(spike == 1, 0, fitted), overflowed

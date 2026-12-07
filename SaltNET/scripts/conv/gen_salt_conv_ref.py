@@ -203,7 +203,7 @@ class LayerModel:
         """一批神經元各處理一筆事件,回傳 (V̂_new, 有沒有 fire)。"""
         p = self.params
         decay_code, is_same_time = decay_lookup(delta_t, self.decay_table)
-        _, spike, v_final = neuron_update(q_code, v0, decay_code, is_same_time, threshold, f_a=p.decay_frac_width,
+        _, spike, v_final, _ = neuron_update(q_code, v0, decay_code, is_same_time, threshold, f_a=p.decay_frac_width,
                                           f_V=p.membrane_frac_width, membrane_width=p.membrane_width,
                                           round_mode=self.round_mode, overflow_mode=self.overflow_mode)
         return v_final, spike.astype(bool)

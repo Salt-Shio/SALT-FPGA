@@ -72,7 +72,7 @@ def test_decay_lookup_zero_identity_table_and_beyond_depth():
 
 def _update(weight, membrane, code, same_time, threshold=None, *, f_a=6, f_v=0, width=12, round_mode="round",
             overflow_mode="wrap"):
-    fitted, spike, new_membrane = neuron_update(
+    fitted, spike, new_membrane, _ = neuron_update(
         np.array([weight]), np.array([membrane]), np.array([code]), np.array([same_time]),
         None if threshold is None else np.array([threshold]), f_a=f_a, f_V=f_v, membrane_width=width,
         round_mode=round_mode, overflow_mode=overflow_mode)
@@ -122,3 +122,12 @@ def test_neuron_update_threshold_boundary_and_no_threshold():
     assert _update(0, 7, 0, True, 8) == (7, 0, 7)
     # 不給門檻(不 fire 的層):spike 0,V̂' 直接寫回
     assert _update(0, 7, 0, True, None) == (7, 0, 7)
+
+
+def test_neuron_update_overflowed_flags_unfitted_value_outside_register():
+    # 4 位元有號暫存器 -8 ~ 7:5 + 4 = 9 超出、5 + 2 = 7 沒超出,兩種溢位處理都標
+    for overflow_mode in ("wrap", "saturate"):
+        overflowed = neuron_update(np.array([4, 2, -1]), np.array([5, 5, -8]), np.zeros(3), np.ones(3, dtype=bool),
+                                   None, f_a=6, f_V=0, membrane_width=4, round_mode="round",
+                                   overflow_mode=overflow_mode)[3]
+        assert overflowed.tolist() == [True, False, True]
