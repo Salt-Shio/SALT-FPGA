@@ -6,7 +6,7 @@
 # The parameter list below must match the SPIKE_OUTPUT = 1 entries of SYNTHETIC_SETS in that script.
 # The first run creates the simulation sets (sim_common.tcl registers all RTL in sources_1); later runs skip that.
 # Per testbench, compile runs once; each parameter set changes the simset generic, then elaborates and simulates.
-# One Vivado session runs one simulation set only (see run_tb_salt_conv.tcl and the vivado-usage skill). So:
+# One Vivado session runs one simulation set only (see run_tb_salt_conv.tcl). So:
 #   one testbench name in -tclargs : run that testbench in this session
 #   no -tclargs, or several names  : start one child Vivado (batch) per testbench, one after another;
 #                                    each child writes SaltNET.sim/<testbench>.log
@@ -20,7 +20,7 @@
 #   Conditions and testbench names can be mixed. ':' instead of '=': the arguments pass through vivado.bat to the
 #   child Vivado, and .bat files split arguments at '='.
 #   Do not source this from the GUI Tcl console: there the repeated elaborate steps intermittently fail with
-#   'Spawn failed' (cause unknown, see the vivado-usage skill, section 8.7). Use the GUI only for a single
+#   'Spawn failed' (cause unknown). Use the GUI only for a single
 #   Run Simulation with the testbench defaults.
 #   (Vivado writes vivado.log/.jou and crash dumps to the launch directory; start it inside SaltNET.sim.)
 # Outputs go to SaltNET.sim/<simset>/behav/xsim; each set is judged from simulate.log right after it runs.

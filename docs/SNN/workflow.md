@@ -77,7 +77,7 @@ SNN 硬體(Vivado 專案 `SaltNET`)怎麼開發：一個 Part 從頭到尾的步
 | Reference | `Reference/` | 論文、別人的專案 | 本專案的決定 |
 | workflow | `workflow.md`(本文件) | 流程、文件的功能與寫法、檔案規則 | 決定、現況 |
 | 開發守則 | `開發守則.md` | 寫 RTL、testbench、答案腳本，跑模擬、合成、換模型時的通用做法與陷阱 | 固定參數、流程、Vivado 工具知識 |
-| vivado-usage skill | `.claude/skills/vivado-usage/` | Vivado 工具本身的行為、已知陷阱 | 腳本用法、設計決定 |
+| vivado-usage skill | `.claude/skills/vivado-usage/` | Vivado 工具本身的行為、已知陷阱 | 腳本用法、本專案的做法、設計決定 |
 
 - 引用：
     - spec 看需要引用任何 Part 的 spec、Record，不限同一個 Plan，寫「{Plan} Part {編號} {標題}」。
@@ -164,6 +164,7 @@ SNN 硬體(Vivado 專案 `SaltNET`)怎麼開發：一個 Part 從頭到尾的步
 - 會變的值不寫死，指向腳本讀的設定檔。例：用哪個量化模型指向 `quant_versions.txt`，不抄資料夾名。
 - 規則後面寫當初出了什麼錯，讓人知道為什麼不能違反。
 - Vivado 工具本身的行為放 vivado-usage skill，不放這裡。
+- 開發守則跟 vivado-usage skill 不互相引用：`.claude/` 不進 git，進 git 的文件指過去別人看不到，指節號也會過期。這裡要拿工具行為當規則的理由時，直接寫一行。
 
 ### 3.7 Reference
 

@@ -8,7 +8,7 @@
 #       cd D:\Project\SALT\SALT-FPGA\SaltNET\SaltNET.sim
 #       vivado -mode batch -source D:/Project/SALT/SALT-FPGA/SaltNET/scripts/conv/run_tb_candidate_grid.tcl
 #   Do not source this from the GUI Tcl console: there the repeated elaborate steps intermittently fail with
-#   'Spawn failed' (cause unknown, see the vivado-usage skill, section 8.7). Use the GUI only for a single
+#   'Spawn failed' (cause unknown). Use the GUI only for a single
 #   Run Simulation with the testbench defaults.
 #   (Vivado writes vivado.log/.jou and crash dumps to the launch directory; start it inside SaltNET.sim.)
 # Outputs go to SaltNET.sim/sim_candidate_grid/behav/xsim; each set is judged from simulate.log right after it runs.

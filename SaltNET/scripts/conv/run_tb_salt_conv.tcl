@@ -7,7 +7,7 @@
 # Per testbench, compile runs once; each parameter set changes the simset generic, then elaborates and simulates.
 # One Vivado session runs one simulation set only: in the launch_simulation -step flow, a later simset in the same
 # session can reuse the design file list of the previous one (seen in 2025.2: the compile of the second simset
-# analyzed the first simset's testbench; see the vivado-usage skill). So:
+# analyzed the first simset's testbench). So:
 #   one testbench name in -tclargs : run that testbench in this session
 #   no -tclargs, or several names  : start one child Vivado (batch) per testbench, one after another;
 #                                    each child writes SaltNET.sim/<testbench>.log
@@ -21,7 +21,7 @@
 #   Conditions and testbench names can be mixed. ':' instead of '=': the arguments pass through vivado.bat to the
 #   child Vivado, and .bat files split arguments at '='.
 #   Do not source this from the GUI Tcl console: there the repeated elaborate steps intermittently fail with
-#   'Spawn failed' (cause unknown, see the vivado-usage skill, section 8.7). Use the GUI only for a single
+#   'Spawn failed' (cause unknown). Use the GUI only for a single
 #   Run Simulation with the testbench defaults.
 #   (Vivado writes vivado.log/.jou and crash dumps to the launch directory; start it inside SaltNET.sim.)
 # Outputs go to SaltNET.sim/<simset>/behav/xsim; each set is judged from simulate.log right after it runs.
