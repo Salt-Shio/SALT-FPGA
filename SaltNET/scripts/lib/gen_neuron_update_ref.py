@@ -33,8 +33,8 @@ V̂' 是溢位處理之後、比門檻之前的值,用 process_event 不給門�
 
 用法(WSL,conda 環境 jax,在 scripts/lib 目錄執行):
     python gen_neuron_update_ref.py \
-        --training-repo /mnt/d/Project/Spiking-Affine-Lazy-Training \
-        --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/lib/ref
+        --training-repo /mnt/d/Project/SALT/Spiking-Affine-Lazy-Training \
+        --out-dir /mnt/d/Project/SALT/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/lib/ref
 """
 import argparse
 import itertools

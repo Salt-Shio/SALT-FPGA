@@ -33,7 +33,7 @@ testbench 例化 CandidateGrid + NeuronMemory,讀寫位址都由 RTL 的 Candida
 
 用法(WSL,conda 環境 jax,在 scripts/conv 目錄執行,要 import 同目錄的 gen_candidate_grid_ref.py):
     python gen_neuron_memory_ref.py \
-        --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/conv/ref
+        --out-dir /mnt/d/Project/SALT/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/conv/ref
 """
 import argparse
 from pathlib import Path

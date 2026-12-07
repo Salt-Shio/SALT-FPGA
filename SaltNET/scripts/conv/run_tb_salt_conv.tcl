@@ -13,8 +13,8 @@
 #                                    each child writes SaltNET.sim/<testbench>.log
 # Usage:
 #   PowerShell (batch mode, close the GUI first):
-#       cd D:\Project\SALT-FPGA\SaltNET\SaltNET.sim
-#       vivado -mode batch -source D:/Project/SALT-FPGA/SaltNET/scripts/conv/run_tb_salt_conv.tcl
+#       cd D:\Project\SALT\SALT-FPGA\SaltNET\SaltNET.sim
+#       vivado -mode batch -source D:/Project/SALT/SALT-FPGA/SaltNET/scripts/conv/run_tb_salt_conv.tcl
 #   Run only some testbenches: add -tclargs followed by their names, e.g. -tclargs tb_salt_conv_ready_high
 #   Run only some parameter sets: add NAME:value conditions to -tclargs (NAME is a testbench parameter as printed
 #   in the summary line); a set runs only if it meets every condition, e.g. -tclargs OUT_CHANNELS:1 READ_LATENCY:2

@@ -14,7 +14,7 @@ min_bank 是窗(從 o_max 往左連續 M 格)最小座標 o_max-(M-1) 的 bank,�
 
 用法(WSL,conda 環境 jax):
     python gen_candidate_axis_ref.py \
-        --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/conv/ref
+        --out-dir /mnt/d/Project/SALT/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/conv/ref
 """
 import argparse
 import sys

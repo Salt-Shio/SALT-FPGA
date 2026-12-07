@@ -4,15 +4,15 @@
 # SaltNET.xpr.
 #   conv1 -> conv2 -> conv3 -> ConvToFCAdapter -> FC1 (fires) -> FC2 (fires) -> FC3 (output layer) -> FCMembraneRegister
 # Generate the data first (WSL, conda environment jax, in scripts/net):
-#   python gen_salt_stress_net_mem.py --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.runs/stress_net_mem
+#   python gen_salt_stress_net_mem.py --out-dir /mnt/d/Project/SALT/SALT-FPGA/SaltNET/SaltNET.runs/stress_net_mem
 # It writes the weight and threshold files and generics.txt (network shape and widths, the only place they are set)
 # to SaltNET.runs/stress_net_mem/<version>/. The decay tables are the trained model's (quant_versions.txt):
 # conv1 and conv2 their own, conv3 borrows conv2's, FC1 to FC3 borrow the out layer's.
 # The shared flow is in scripts/synth_common.tcl; general notes (how to read the reports,
 # pitfalls) are in the development guide listed in docs/SNN/workflow.md.
 # Usage (PowerShell; the run directory is under SaltNET.runs, which is not version controlled):
-#   cd D:\Project\SALT-FPGA\SaltNET\SaltNET.runs
-#   vivado -mode batch -source D:/Project/SALT-FPGA/SaltNET/scripts/net/synth_salt_stress_net.tcl -tclargs saturate 4.8
+#   cd D:\Project\SALT\SALT-FPGA\SaltNET\SaltNET.runs
+#   vivado -mode batch -source D:/Project/SALT/SALT-FPGA/SaltNET/scripts/net/synth_salt_stress_net.tcl -tclargs saturate 4.8
 #   arguments: version (wrap | saturate), clock period in ns (default 4.8: the 5 ns target with 0.2 ns kept back),
 #              then optional words: synth_only (stop after synthesis: check the block RAM count in util_synth.rpt
 #              first), stale_clear (STALE_CLEAR = 1: every conv scans its neuron memory,

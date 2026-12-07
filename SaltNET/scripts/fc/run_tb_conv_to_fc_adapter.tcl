@@ -11,8 +11,8 @@
 #                                    each child writes SaltNET.sim/<testbench>.log
 # Usage:
 #   PowerShell (batch mode, close the GUI first):
-#       cd D:\Project\SALT-FPGA\SaltNET\SaltNET.sim
-#       vivado -mode batch -source D:/Project/SALT-FPGA/SaltNET/scripts/fc/run_tb_conv_to_fc_adapter.tcl
+#       cd D:\Project\SALT\SALT-FPGA\SaltNET\SaltNET.sim
+#       vivado -mode batch -source D:/Project/SALT/SALT-FPGA/SaltNET/scripts/fc/run_tb_conv_to_fc_adapter.tcl
 #   Run only one testbench: add -tclargs followed by its name, e.g. -tclargs tb_conv_to_fc_adapter_ready_random
 #   Do not source this from the GUI Tcl console: there the repeated elaborate steps intermittently fail with
 #   'Spawn failed' (cause unknown, see the vivado-usage skill, section 8.7). Use the GUI only for a single

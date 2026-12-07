@@ -17,7 +17,7 @@ synth_salt_stress_net.tcl 讀進來;要調 BRAM 用量就改這裡、重跑這�
 
 用法(WSL,conda 環境 jax,在 scripts/net 目錄執行):
     python gen_salt_stress_net_mem.py \
-        --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.runs/stress_net_mem
+        --out-dir /mnt/d/Project/SALT/SALT-FPGA/SaltNET/SaltNET.runs/stress_net_mem
 """
 import argparse
 import sys

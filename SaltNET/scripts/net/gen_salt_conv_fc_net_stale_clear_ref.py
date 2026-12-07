@@ -38,9 +38,9 @@ FC 的權重檔、衰減表檔用 gen_salt_conv_fc_net_ref.py 寫的 n_col = 4 �
 
 用法(WSL,conda 環境 jax,在 scripts/net 目錄執行):
     python gen_salt_conv_fc_net_stale_clear_ref.py \
-        --training-repo /mnt/d/Project/Spiking-Affine-Lazy-Training \
-        --mem-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sources_1/mem \
-        --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/net/ref
+        --training-repo /mnt/d/Project/SALT/Spiking-Affine-Lazy-Training \
+        --mem-dir /mnt/d/Project/SALT/SALT-FPGA/SaltNET/SaltNET.srcs/sources_1/mem \
+        --out-dir /mnt/d/Project/SALT/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/net/ref
 """
 import argparse
 import dataclasses

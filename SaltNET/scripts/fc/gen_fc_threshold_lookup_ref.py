@@ -11,7 +11,7 @@
 
 用法(WSL,conda 環境 jax,在 scripts/fc 目錄執行):
     python gen_fc_threshold_lookup_ref.py \
-        --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/fc/ref
+        --out-dir /mnt/d/Project/SALT/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/fc/ref
 """
 import argparse
 import sys

@@ -22,8 +22,8 @@
 #   NAME:value in -tclargs         : run only the parameter sets with that parameter value (e.g. FC_NEURONS_PER_ROW:1)
 # Usage:
 #   PowerShell (batch mode, close the GUI first):
-#       cd D:\Project\SALT-FPGA\SaltNET\SaltNET.sim
-#       vivado -mode batch -source D:/Project/SALT-FPGA/SaltNET/scripts/net/run_tb_salt_conv_fc_net.tcl
+#       cd D:\Project\SALT\SALT-FPGA\SaltNET\SaltNET.sim
+#       vivado -mode batch -source D:/Project/SALT/SALT-FPGA/SaltNET/scripts/net/run_tb_salt_conv_fc_net.tcl
 #   Run only some testbenches: add -tclargs followed by their names, e.g. -tclargs tb_salt_conv_fc_net_input_high
 # Outputs go to SaltNET.sim/<simset>/behav/xsim; each set is judged from simulate.log right after it runs.
 # This file is ASCII only: Vivado reads Tcl sources in the system code page, not UTF-8.

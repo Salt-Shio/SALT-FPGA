@@ -4,8 +4,8 @@
 # The shared flow is in scripts/synth_common.tcl; general notes (how to read the reports,
 # pitfalls) are in the development guide listed in docs/SNN/workflow.md.
 # Usage (PowerShell; the run directory is under SaltNET.runs, which is not version controlled):
-#   cd D:\Project\SALT-FPGA\SaltNET\SaltNET.runs
-#   vivado -mode batch -source D:/Project/SALT-FPGA/SaltNET/scripts/net/synth_salt_conv_fc_net.tcl -tclargs saturate 4.8
+#   cd D:\Project\SALT\SALT-FPGA\SaltNET\SaltNET.runs
+#   vivado -mode batch -source D:/Project/SALT/SALT-FPGA/SaltNET/scripts/net/synth_salt_conv_fc_net.tcl -tclargs saturate 4.8
 #   arguments: version (wrap | saturate), clock period in ns (default 4.8: the 5 ns target with 0.2 ns kept back),
 #              then optional words: synth_only (stop after synthesis), stale_clear (STALE_CLEAR = 1: every conv
 #              scans its neuron memory, the FC keeps a stale mark; without it STALE_CLEAR = 0)

@@ -1,6 +1,6 @@
 # Plan 索引
 
-- 目標：把 `D:\Project\Spiking-Affine-Lazy-Training` 訓練出來的 CSNN(conv1 → conv2 → FC)做成事件驅動 RTL，在 PL 端直接更新膜電位，不繞 PS。
+- 目標：把 `D:\Project\SALT\Spiking-Affine-Lazy-Training` 訓練出來的 CSNN(conv1 → conv2 → FC)做成事件驅動 RTL，在 PL 端直接更新膜電位，不繞 PS。
     - 行為要跟訓練端的整數規格逐位元一致。
     - 功耗要打贏對應的 ANN 版本。
     - 跟 GENX320 的 [`ps_host_if` 替換](../../GENX320/Todo/ps_host_if_replacement_todo.md)平行進行。

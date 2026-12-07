@@ -11,8 +11,8 @@
 #                                    each child writes SaltNET.sim/<testbench>.log
 # Usage:
 #   PowerShell (batch mode, close the GUI first):
-#       cd D:\Project\SALT-FPGA\SaltNET\SaltNET.sim
-#       vivado -mode batch -source D:/Project/SALT-FPGA/SaltNET/scripts/net/run_tb_salt_conv_net.tcl
+#       cd D:\Project\SALT\SALT-FPGA\SaltNET\SaltNET.sim
+#       vivado -mode batch -source D:/Project/SALT/SALT-FPGA/SaltNET/scripts/net/run_tb_salt_conv_net.tcl
 #   Run only some testbenches: add -tclargs followed by their names, e.g. -tclargs tb_salt_conv_net_ready_high
 # Outputs go to SaltNET.sim/<simset>/behav/xsim; each set is judged from simulate.log right after it runs.
 # The testbench also writes the cycle counts of every sample to latency_SAT<0|1>.txt in that directory.

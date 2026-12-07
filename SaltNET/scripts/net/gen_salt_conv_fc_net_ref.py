@@ -37,9 +37,9 @@ bank、bank 內位址照 conv候選與bank位址.md 第 1、3 節(gen_salt_conv_
 
 用法(WSL,conda 環境 jax,在 scripts/net 目錄執行):
     python gen_salt_conv_fc_net_ref.py \
-        --training-repo /mnt/d/Project/Spiking-Affine-Lazy-Training \
-        --mem-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sources_1/mem \
-        --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/net/ref
+        --training-repo /mnt/d/Project/SALT/Spiking-Affine-Lazy-Training \
+        --mem-dir /mnt/d/Project/SALT/SALT-FPGA/SaltNET/SaltNET.srcs/sources_1/mem \
+        --out-dir /mnt/d/Project/SALT/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/net/ref
 """
 import argparse
 import dataclasses

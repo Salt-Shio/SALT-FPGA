@@ -7,8 +7,8 @@
 # Compile runs once; each parameter set changes the simset generic, then elaborates and simulates.
 # Usage:
 #   PowerShell (batch mode, close the GUI first):
-#       cd D:\Project\SALT-FPGA\SaltNET\SaltNET.sim
-#       vivado -mode batch -source D:/Project/SALT-FPGA/SaltNET/scripts/fc/run_tb_salt_fc_stale_clear.tcl
+#       cd D:\Project\SALT\SALT-FPGA\SaltNET\SaltNET.sim
+#       vivado -mode batch -source D:/Project/SALT/SALT-FPGA/SaltNET/scripts/fc/run_tb_salt_fc_stale_clear.tcl
 #   Do not source this from the GUI Tcl console (see run_tb_salt_fc_no_spike.tcl).
 # Outputs go to SaltNET.sim/sim_salt_fc_stale_clear/behav/xsim; each set is judged from simulate.log right after it runs.
 # This file is ASCII only: Vivado reads Tcl sources in the system code page, not UTF-8.

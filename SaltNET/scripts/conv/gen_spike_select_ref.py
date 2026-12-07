@@ -28,7 +28,7 @@ top_row_bank、left_col_bank 是窗(這一拍的 M x M 候選)最上面那列的
 
 用法(WSL,conda 環境 jax,在 scripts/conv 目錄執行,要 import 同目錄的 gen_candidate_grid_ref.py、gen_candidate_axis_ref.py):
     python gen_spike_select_ref.py \
-        --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/conv/ref
+        --out-dir /mnt/d/Project/SALT/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/conv/ref
 """
 import argparse
 import itertools

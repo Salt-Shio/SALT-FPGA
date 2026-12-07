@@ -14,8 +14,8 @@
 
 用法(WSL,conda 環境 jax,在 scripts/fc 目錄執行):
     python gen_fc_weight_lookup_ref.py \
-        --training-repo /mnt/d/Project/Spiking-Affine-Lazy-Training \
-        --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/fc/ref
+        --training-repo /mnt/d/Project/SALT/Spiking-Affine-Lazy-Training \
+        --out-dir /mnt/d/Project/SALT/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/fc/ref
 """
 import argparse
 import sys

@@ -17,8 +17,8 @@ t 不遞減、可以重複,第一筆 0、最後一筆 2^TIME_WIDTH-1(轉接模�
 
 用法(WSL,conda 環境 jax,在 scripts/fc 目錄執行):
     python gen_conv_to_fc_adapter_ref.py \
-        --training-repo /mnt/d/Project/Spiking-Affine-Lazy-Training \
-        --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/fc/ref
+        --training-repo /mnt/d/Project/SALT/Spiking-Affine-Lazy-Training \
+        --out-dir /mnt/d/Project/SALT/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/fc/ref
 """
 import argparse
 import sys

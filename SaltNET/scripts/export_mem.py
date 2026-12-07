@@ -6,7 +6,7 @@ n_col 是唯一要另外給的。.mem 一行放什麼見 fpga_export.py 檔頭�
 
 用法(WSL,conda 環境 jax,在 scripts 目錄執行):
     python export_mem.py <量化模型檔> --out-dir <輸出目錄> \
-        --training-repo /mnt/d/Project/Spiking-Affine-Lazy-Training [--fc-cols <n_col>]
+        --training-repo /mnt/d/Project/SALT/Spiking-Affine-Lazy-Training [--fc-cols <n_col>]
 輸出:<輸出目錄>/<層名>_weight.mem、<層名>_threshold.mem、<層名>_decay.mem,不 fire 的 FC 層沒有門檻檔。
 .mem 放 SaltNET.srcs/sources_1/mem/<量化資料夾>/。換 n_col 要重新匯出。
 """
