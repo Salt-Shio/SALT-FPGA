@@ -24,7 +24,7 @@ module tb_neuron_update;
 	parameter bit     SATURATE            = 0;
 	parameter bit     SPIKE_OUTPUT        = 1;
 	// 預設相對路徑是從 GUI 模擬的工作目錄 SaltNET.sim/<simset>/behav/xsim 算起
-	parameter DECAY_FILE = "../../../../SaltNET.srcs/sources_1/mem/best_val50_b7_fa6_fv0_round_pc_clip100_wrap_g1/conv1_decay.mem";
+	parameter DECAY_FILE = "../../../../SaltNET.srcs/sources_1/mem/quant_b7_g1_outpt/conv1_decay.mem";
 
 	localparam integer MEMBRANE_WIDTH = MEMBRANE_INT_WIDTH + MEMBRANE_FRAC_WIDTH;
 

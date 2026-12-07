@@ -30,7 +30,7 @@ module tb_weight_lookup;
 	parameter integer X_WIDTH          = 6;
 	parameter integer WEIGHT_WIDTH     = 7;
 	// 相對路徑以 xsim 的執行目錄 SaltNET.sim/<模擬集>/behav/xsim 為準;run_tb_weight_lookup.tcl 會改傳絕對路徑
-	parameter WEIGHT_FILE = "../../../../SaltNET.srcs/sources_1/mem/best_val50_b7_fa6_fv0_round_pc_clip100_wrap_g1/conv1_weight.mem";
+	parameter WEIGHT_FILE = "../../../../SaltNET.srcs/sources_1/mem/quant_b7_g1_outpt/conv1_weight.mem";
 
 	// 跟 SaltConv、WeightMemory 的 localparam 同一套公式,port 位寬要對上才能接(WeightMemory 的 OUT_INDEX_WIDTH 是 OUT_CHANNEL_WIDTH)
 	localparam integer KERNEL_WORD_WIDTH = KERNEL_SIZE * KERNEL_SIZE * WEIGHT_WIDTH;
