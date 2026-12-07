@@ -4,7 +4,7 @@
 <!-- Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.                   -->
 <!-- Copyright 2022-2025 Advanced Micro Devices, Inc. All Rights Reserved.   -->
 
-<Project Product="Vivado" Version="7" Minor="71" Path="D:/Project/SALT-FPGA/SaltNET/SaltNET.xpr">
+<Project Product="Vivado" Version="7" Minor="71" Path="D:/Project/SALT/SALT-FPGA/SaltNET/SaltNET.xpr">
   <DefaultLaunch Dir="$PRUNDIR"/>
   <Configuration>
     <Option Name="Id" Val="4e6814cbfe98473584a74b4842b00e7d"/>
@@ -59,7 +59,7 @@
     <Option Name="IPStaticSourceDir" Val="$PIPUSERFILESDIR/ipstatic"/>
     <Option Name="EnableBDX" Val="FALSE"/>
     <Option Name="DSABoardId" Val="kv260_som"/>
-    <Option Name="WTXSimLaunchSim" Val="3778"/>
+    <Option Name="WTXSimLaunchSim" Val="5339"/>
     <Option Name="WTModelSimLaunchSim" Val="0"/>
     <Option Name="WTQuestaLaunchSim" Val="0"/>
     <Option Name="WTIesLaunchSim" Val="0"/>
@@ -425,7 +425,7 @@
         <Option Name="LogicalNoCTopLib" Val=""/>
         <Option Name="Dmv" Val=""/>
         <Option Name="xsim.simulate.runtime" Val="-all"/>
-        <Option Name="xsim.simulate.xsim.more_options" Val="-testplusarg REF_DIR=D:/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/conv/ref"/>
+        <Option Name="xsim.simulate.xsim.more_options" Val="-testplusarg REF_DIR=D:/Project/SALT/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/conv/ref"/>
       </Config>
     </FileSet>
     <FileSet Name="sim_neuron_memory" Type="SimulationSrcs" RelSrcDir="$PSRCDIR/sim_neuron_memory" RelGenDir="$PGENDIR/sim_neuron_memory">
