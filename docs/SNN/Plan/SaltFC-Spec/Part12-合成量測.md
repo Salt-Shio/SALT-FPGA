@@ -11,7 +11,7 @@
 ## 決策與理由
 
 - 實際網路 `net/SaltConvFCNet`：繞回、飽和各一次，參數同 SaltFC Part 11 整條網路比對 的前兩組(FC $n_{col}=4$、三層 FIFO 16、$R=2,C=2$ 重疊)，4.8 ns。不量 $n_{col}=1$、FIFO 2(只為模擬逼反壓)、其他管線設定、其他週期。
-- 飽和版 FC 的 `.mem` 用訓練端 `tools/export_fpga.py --fc-cols 4` 匯出到 `sources_1/mem/<飽和版資料夾>/`(不選合成腳本讀 `sim_1/new/net/ref/`)：每層都從 `quant_versions.txt` 指的資料夾讀。
+- 飽和版 FC 的 `.mem` 用 `scripts/export_mem.py --fc-cols 4` 匯出到 `sources_1/mem/<飽和版資料夾>/`(不選合成腳本讀 `sim_1/new/net/ref/`)：每層都從 `quant_versions.txt` 指的資料夾讀。
 - 合成共用流程抽成 `scripts/synth_common.tcl`(同 `sim_common.tcl` 的分法)，兩層串接的腳本跟著改。
 - 極限測試(使用者 2026-11-14 加的)：
     - 目標 BRAM 約 84 顆(假設 144 顆裡有 60 顆給別的電路，±5 顆)。不擋 BRAM 位置，讓工具從 144 顆裡挑。

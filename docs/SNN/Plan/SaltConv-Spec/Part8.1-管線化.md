@@ -64,7 +64,7 @@
 
 ## 驗證
 
-- 答案 `scripts/conv/gen_salt_conv_ref.py`(官方整層 forward 跟逐筆迴圈互相比對，同 SaltConv Part 7 pipeline 無腦版)：
+- 答案 `scripts/conv/gen_salt_conv_ref.py`(salt 整數版網路跟逐筆迴圈互相比對，同 SaltConv Part 7 pipeline 無腦版)：
     - 拍數 $\sum\max(1,k)$，$OC=1$ 時 $\sum\max(2,k)$。
         - 量法是第一個 $o_c$ 算的那一拍到最後一個 $o_c$ 送完那一拍。
     - 涵蓋行多一項「算的那一拍下游不收」(管線化新出現的情況)。

@@ -79,7 +79,7 @@
 
 ## 驗證
 
-- 答案用訓練端 `salt_core.connectivity.conv._axis_candidates`(單軸候選的字面定義)算，再照上面的 banking 放進 bank。
+- 答案用 `scripts/reference_model.py` 的 `axis_candidates`(單軸候選的字面定義)算，再照上面的 banking 放進 bank(遷移到新訓練端 改)。
     - 腳本 `scripts/conv/gen_candidate_axis_ref.py`、`gen_candidate_grid_ref.py`。
     - `min_bank` 訓練端沒有對應的概念：用 `check_min_bank_order` 拿訓練端的合法候選確認「從 `min_bank` 往後循環的 bank 順序就是座標由小到大」。
     - `gen_candidate_grid_ref.py` 產答案前先窮舉每一顆神經元，確認 (bank，位址) 一對一、位址小於 bank 深度。

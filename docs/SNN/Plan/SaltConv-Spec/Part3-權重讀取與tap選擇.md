@@ -27,8 +27,7 @@
     - $K$ 不是 2 的次方時 tap 可能大於 $K-1$(這種候選的 valid 一定是 0)。
     - 拿掉檢查，超出範圍的組合從常數 0 變成選到別的 tap 或寬字外(Vivado 當 X)，選擇邏輯反而變大，$K=3$、$M=2$ 單獨合成 84 → 98 LUT(SaltConv Part 8.x oc 重疊與時序改善 量)。
 - 匯出：
-    - 打包函式由訓練端寫，放 `salt_core/fpga_export.py`(輸入陣列、輸出 `.mem`)。
-        - `tools/export_fpga.py` 只負責讀 `model.npz`。
+    - 打包函式寫在這個 repo，放 `scripts/fpga_export.py`(輸入陣列、輸出 `.mem`)，`scripts/export_mem.py` 只負責讀訓練端的量化模型檔(遷移到新訓練端 改)。
     - 這邊的答案腳本測非 2 的次方參數時，import 同一個打包函式產生隨機權重的 `.mem`，不自己重寫一份。
     - Vivado 合成只收 `$readmemh`、`$readmemb`(UG901)，選 hex。
     - `.mem` commit 進這個 repo，繞回版、飽和版各一份。
@@ -62,7 +61,7 @@
     - 訓練端輸入一個量化資料夾，`--out-dir` 指定輸出，每層 `<層>_weight.mem`、`<層>_threshold.mem`、`<層>_decay.mem`。
     - $q$ 超出 $b$ 位元時 raise。
     - 放在 `SaltNET.srcs/sources_1/mem/<量化資料夾>/`(SaltFC Part 0 專案結構 改路徑)。
-    - 訓練端 `model.npz` 存的 $q$ 形狀 `(OC, C, K, K)`。
+    - 訓練端量化模型檔存的權重碼形狀 `(OC, C*K*K)`，第 $c K^2 + k_y K + k_x$ 格是 $q[o_c,c,k_y,k_x]$(遷移到新訓練端 改)。
 
 ## 驗證
 
@@ -71,7 +70,7 @@
     - Python 對每組 $(o_c,c)$、每個事件座標算出每個 bank 的 valid、$(k_y,k_x)$ 跟 $q$。
         - testbench 送 $(o_c,c)$，資料出來那一拍照 SaltConv 的寫法選 tap(SaltFC Part 5 神經元與門檻記憶體 改)，比 valid 的 bank。
     - 答案不經過打包：
-        - 訓練端參數直接取 `model.npz` 的 $q$。
+        - 訓練端參數直接取量化模型檔的權重碼。
         - 人工參數由腳本產生隨機 $q$，同一份 $q$ 匯出 `.mem` 跟寫答案。
 - 參數組 $(K,S,P,H_{out},W_{out},C,OC,b)$：
     - 訓練端 conv1 (3,2,1,17,17,2,8,7)、conv2 (3,2,1,9,9,8,16,7)，各用繞回、飽和兩版的權重檔。
@@ -83,7 +82,7 @@
         - $K=1$、$C=OC=1$ 位寬下限 (1,2,0,2,2,1,1,4)。
         - `IN_CHANNEL_WIDTH` 比需要的寬。
 - 反向測試：權重檔改掉一個 hex 字元，那一組要 FAIL。
-- 打包函式本身由訓練端 `salt_core/tests/` 的手算小例子驗。
+- 打包函式本身由 `scripts/tests/test_fpga_export.py` 的手算小例子驗(遷移到新訓練端 改)。
 - 不在這支測的：`read_enable=0` 保持、tap 超出範圍給 0、bank 之間 tap 接錯，沒有模型答案可以對照，由整層 testbench(SaltConv Part 7 起的 `tb_salt_conv`)用真實事件測。
 
 ## 概念

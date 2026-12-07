@@ -71,7 +71,7 @@
         - 最後一列補 2 格 0、寬字 27 位元 (7,10,3,9,2)。
         - $n_{col}>n_{out}$ 只有一列 (5,3,4,4,1)。
         - 深度 1、位寬下限 (1,1,1,4,2)。
-    - 實際參數的權重檔要跟訓練端 `tools/export_fpga.py --fc-cols 4` 匯出的 `out_weight.mem`(兩版)逐 byte 相同。
+    - 實際參數的權重檔要跟`scripts/export_mem.py --fc-cols 4` 匯出的 `out_weight.mem`(兩版)逐 byte 相同。
     - conv 那邊：
         - `tb_weight_lookup`、`tb_salt_conv_ready_*`、`tb_salt_conv_net_ready_*` 全部重跑。
         - 合成後兩版跟 HEAD 比 `report_utilization`(除了日期、指令兩行)逐行相同，每顆 BRAM 的 `DOA_REG`/`DOB_REG` 相同。

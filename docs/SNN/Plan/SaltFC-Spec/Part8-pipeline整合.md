@@ -107,9 +107,9 @@
 - 第 1~4 步只確認 elaborate(non-project `synth_design -rtl`，不碰 `.xpr`)：控制訊號到第 5 步才驅動，模擬沒有意義。
 - 第 5 步(不 fire)整層模擬 `sim_1/new/fc/tb_salt_fc_no_spike.sv`，答案 `scripts/fc/gen_salt_fc_ref.py`，腳本 `scripts/fc/run_tb_salt_fc_no_spike.tcl`：
     - 答案照 SaltConv：
-        - 訓練端 `FCLayer.forward` + `QuantBackend`(官方)跟逐筆迴圈(`apply_decay_table_int` + `process_event`)互相比對。
+        - 訓練端 salt 的整數版網路(官方)跟逐筆迴圈(`decay_lookup` + `neuron_update`)互相比對(遷移到新訓練端 改)。
         - 官方 `v_final` 有 catch-up，逐筆迴圈補上同一步對上後，testbench 比 catch-up 之前的 $\hat V$。拍數、檔名常數、`signed_range`、`write_lines` import `gen_salt_conv_ref.py`。
-        - 權重檔、衰減表檔用訓練端 `fc_weight_lines`、`decay_lines` 寫，跟答案一起放 `sim_1/new/fc/ref/`。
+        - 權重檔、衰減表檔用 `scripts/fpga_export.py` 的 `fc_weight_lines`、`decay_lines` 寫，跟答案一起放 `sim_1/new/fc/ref/`。
     - 訓練端輸出層：
         - 繞回($w=14$)、飽和($w=11$)× $n_{col}=4$、10。
         - 輸入是 test 前 10 筆經訓練端 conv1 → conv2 的輸出，換成 $\text{src}=o_c\cdot H_{out}W_{out}+o_y\cdot W_{out}+o_x$。

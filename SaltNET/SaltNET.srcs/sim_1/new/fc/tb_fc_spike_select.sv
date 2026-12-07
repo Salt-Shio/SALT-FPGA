@@ -2,8 +2,8 @@
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: tb_fc_spike_select
 // Description:
-//   FCSpikeSelect 比對(SaltFC管線.md 第 2 節「送出順序」「送出格式」),答案由 scripts/fc/gen_fc_spike_select_ref.py 用訓練端
-//   salt_core.stream.extract_output_events_fc 排出的送出順序產生。
+//   FCSpikeSelect 比對(SaltFC管線.md 第 2 節「送出順序」「送出格式」),答案由 scripts/fc/gen_fc_spike_select_ref.py 用
+//   reference_model.spike_order(同一筆事件內照神經元編號由小到大)排出的送出順序產生。
 //   每個 case 是第 y 列(row_base = y*n_col)、這一列還沒送的 bitmask,照預期順序一步一步比:
 //     還有要送的:found=1,selected 只有預期那一行(i - row_base)是 1,selected_neuron = 預期的 i;
 //     比完把預期那一行的 pending 清掉(不用 DUT 的 selected 清,錯誤不會一路傳下去)。

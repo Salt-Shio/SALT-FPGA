@@ -75,17 +75,17 @@
     - 第 $\Delta t-1$ 行(從 0 數)是 $A[\Delta t]$，共 $\Delta t_{\max}$ 行，不寫 `@位址`。
     - 每行是 $f_a$ 位元無號數，固定 $\lceil f_a/4\rceil$ 個 hex 字元，最左邊補 0。
 - 訓練端兩版(繞回、飽和)共用同一張衰減表：深度 $\Delta t_{\max}=75$，$f_a=6$，值 $60,56,53,\dots,1$。
-- 匯出時檢查(訓練端)：門檻超出 $w$ 位元、同一個 $o_c$ 的門檻不全相同、衰減表超出 $f_a$ 位元，都 raise。訓練端 `model.npz` 存 `decay_table_int`、`v_th_int`($\hat v_{th}$ 逐神經元存，同一個 $o_c$ 值相同)。
+- 匯出時檢查(`scripts/fpga_export.py`)：門檻超出 $w$ 位元、衰減表超出 $f_a$ 位元，都 raise。訓練端量化模型檔存衰減表 `decay_table`、門檻 `v_th`(每個 $o_c$ 一個值，不會有同一個 $o_c$ 不同的情況)(遷移到新訓練端 改)。
 
 ## 驗證
 
 - testbench `sim_1/new/lib/tb_neuron_update.sv`，答案 `scripts/lib/gen_neuron_update_ref.py`，腳本 `scripts/lib/run_tb_neuron_update.tcl`(SaltFC Part 6 膜電位更新拆模組 搬到 lib，串 `DecayLookup` → `NeuronUpdate`)。
-- 答案用訓練端 `salt_core.quant.codes.apply_decay_table_int` + `salt_core.quant.scan.process_event`(支援 truncate、飽和、$f_V>0$)，逐筆比 $s$、$\hat V_{new}$。
+- 答案用 `scripts/reference_model.py` 的 `decay_lookup` + `neuron_update`(照整數.md 第 3 節，支援 truncate、飽和、$f_V>0$，手算測試在 `scripts/tests/`)，逐筆比 $s$、$\hat V_{new}$(遷移到新訓練端 改)。
     - 答案檔每行多一欄 $\hat V'$(不給門檻算的)，`SPIKE_OUTPUT = 0` 時比 $s=0$、$\hat V_{new}=\hat V'$。
 - 參數組：8 組位寬 × `ROUND` × `SATURATE`(`SPIKE_OUTPUT = 1`)，加 8 組 × `SATURATE`(`SPIKE_OUTPUT = 0`、`ROUND = 1`)，共 48 組。
     - 訓練端 4 組：
         - $w=12$、14、9、11。
-        - 衰減表用 `sources_1/mem/` 匯出的檔，腳本確認跟 `model.npz` 相同。
+        - 衰減表用 `sources_1/mem/` 匯出的檔，腳本確認跟量化模型檔相同。
         - 門檻除了隨機值，也用這層實際的逐 channel 門檻。
     - 人工 4 組：
         - $b=3,w=4,f_a=3,\Delta t_{\max}=2$、`TIME_WIDTH = 2` 全部窮舉。

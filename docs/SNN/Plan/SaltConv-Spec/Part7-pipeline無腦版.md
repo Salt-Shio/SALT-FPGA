@@ -64,17 +64,16 @@
 
 - 答案 `scripts/conv/gen_salt_conv_ref.py`，兩份互相比對，一致才寫答案檔：
     - 官方：
-        - 訓練端 `ConvLayer.forward` + `QuantBackend`(整層整數掃描，輸出事件流照訓練端排序)。
-        - 佇列容量不夠會截斷，這時放大到 `diag.needed` 再跑。
+        - 訓練端 salt 的整數版網路(`scripts/salt_runner.py`，輸出事件流照 salt 排序，容量放不下時 salt 自己放大重跑)(遷移到新訓練端 改)。
     - 逐筆迴圈：
-        - 照硬體做法一筆事件、一個 $o_c$ 算，候選用 `_axis_candidates`，更新用 `apply_decay_table_int` + `process_event`。
+        - 照硬體做法一筆事件、一個 $o_c$ 算，候選用 `reference_model.axis_candidates`，更新用 `decay_lookup` + `neuron_update`(遷移到新訓練端 改)。
         - 官方答案沒有的 $t_{last}$、每個 (事件，$o_c$) 的 fire 數 $k$(算拍數)從這裡來。
     - 訓練端 `v_final` 多做一步 catch-up(每顆衰減到樣本最後一筆事件的時間，權重 0)，硬體不做：
         - testbench 比 catch-up 之前的 $\hat V$。
         - 逐筆迴圈補上 catch-up 之後要等於官方的 `v_final`。
 - 參數組：
-    - 訓練端 conv1、conv2 × 繞回、飽和，輸入是 test 前 10 筆(量化資料夾 `eval/test.yaml` 記的評估取樣)，conv2 的輸入是訓練端 conv1 的輸出。
-        - 每層 spike 數跟 `eval/test_outputs.npz` 比，匯出的三個檔跟 `model.npz` 比。
+    - 訓練端 conv1、conv2 × 繞回、飽和，輸入是 `data.load_split` 用 seed 0 從 test 抽的 10 筆(每筆取前 2000 筆事件)，conv2 的輸入是 salt 算出的 conv1 的輸出(遷移到新訓練端 改)。
+        - 匯出的三個檔跟量化模型檔比。
     - 人工 5 組：
         - $M=1$($K=1,S=2$)。
         - $M=3$($C$、$OC$ 不是 2 的次方，`FIFO_DEPTH=4`)。

@@ -60,7 +60,7 @@
 - elaborate(non-project `synth_design -rtl`)各組形狀都要展開、port 位寬正確(例：$16\times9\times9$ 座標各 4 位元、$\text{src}$ 11 位元，全部是 1 時 $\text{src}$ 1 位元)。
     - `-lint` 0 則訊息。
 - 答案 `scripts/fc/gen_conv_to_fc_adapter_ref.py`：
-    - 用訓練端 `salt_core.connectivity.conv.unravel_conv_source` 把 $0\sim n_{in}-1$ 每個 $\text{src}$ 拆成座標(conv 層讀輸入事件就是用它，也就是訓練端攤平順序的定義)，每個 $\text{src}$ 放兩次、順序打亂。
+    - 用 `reference_model.unravel_conv_source`(來源編號 $c\cdot H\cdot W+y\cdot W+x$ 拆回座標，也就是訓練端攤平順序的定義)(遷移到新訓練端 改)把 $0\sim n_{in}-1$ 每個 $\text{src}$ 拆成座標，每個 $\text{src}$ 放兩次、順序打亂。
     - 另外用 numpy `ravel_multi_index` 攤平回去，跟 $\text{src}$ 相同才寫檔。$t$ 不遞減、可以重複，含 0 跟 $2^{16}-1$。腳本也確認兩個量化資料夾的 conv2 輸出都是 $16\times9\times9$、輸出層 $n_{in}$ 都是 1296。
 - 參數組 $(OC,H_{out},W_{out})$，`TIME_WIDTH = 16`：
     - 訓練端 (16,9,9)。

@@ -56,7 +56,7 @@
     - 先比 `CandidateGrid` 的輸出，再比選擇器。
 - 答案：
     - 真實的 $(o_y,o_x)$ 用訓練端的候選規則算。
-        - 送出順序用訓練端 `salt_core.stream.extract_output_events_conv`(只開 1 個 $o_c$，每批 256 個 case 當不同輸入事件一次算)，編號用 `salt_core.connectivity.conv.unravel_conv_source` 換回座標(SaltFC Part 7 spike 挑選 改，原本腳本自己照 $o_y\cdot W+o_x$ 排)。
+        - 送出順序用 `reference_model.spike_order`(同一筆事件內照神經元編號由小到大；只開 1 個 $o_c$ 時編號是 $o_y\cdot W+o_x$，排出來再換回座標)(遷移到新訓練端 改)。
     - 每個有候選的 $(y,x)$，合法 bank 的子集合當 `pending`：
         - $2^n\le512$ 時窮舉，否則抽樣。
         - 不合法 bank 的座標填亂數，不能被選到。

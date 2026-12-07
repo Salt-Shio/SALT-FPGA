@@ -1,6 +1,7 @@
 # Which quantized model the tests use. Change the weights here only: every reference script (Python) and every
 # run_tb_*.tcl / synth_*.tcl reads this file.
-#   quant_run_dir : directory of the quantized models, relative to the training repo (Spiking-Affine-Lazy-Training)
+#   quant_run_dir : directory of the quantized models, relative to the training repo (Spiking-Affine-Lazy-Training);
+#                   <quant_run_dir>/<name>/quantized_model.npz is the model file of each version
 #   wrap          : model with wrap-around registers; its .mem files are in SaltNET.srcs/sources_1/mem/<wrap>/
 #   saturate      : model with saturating registers; its .mem files are in SaltNET.srcs/sources_1/mem/<saturate>/
 # One "name value" pair per line; '#' starts a comment. ASCII only (Vivado reads Tcl input in the system code page).

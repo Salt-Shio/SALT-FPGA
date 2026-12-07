@@ -12,10 +12,10 @@
 
 - 頂層 `net/SaltConvFCNet` 直接例化這五個模組，不經過 `SaltConvNet`(使用者要求重新接，`SaltConvNet` 跟它的 testbench 不動)。SaltFC 是輸出層，固定不 fire、開膜電位輸出。
 - 樣本用 test 前 10 筆，跟單層測試同一批。
-    - 答案照之前的做法由腳本叫訓練端算。
+    - 答案照之前的做法由腳本叫訓練端的 salt 算(遷移到新訓練端 改)。
     - 不用訓練端存的 `reference.npz` 比：
         - 它跟 `eval/test_outputs.npz` 欄位相同，每筆樣本只有輸出層最後的 $\hat V$、每層 spike 總數、溢位與截斷旗標，比不到逐次更新。
-        - 腳本另外拿 `test_outputs.npz` 對 spike 數跟 FC 最後的 `v_final_int`。
+        - 新訓練端不存逐筆結果，腳本不再比 spike 數跟 `v_final_int`(遷移到新訓練端 改)。
 - catch-up 比對時跳過：
     - 訓練端壓縮佇列後補一步(每顆神經元衰減到這一層最後一筆輸入事件的時間，權重 0)，讓 `v_final` 等於「每筆事件每顆都走一步」的密集版。
     - 不影響 spike、下一層的輸入。硬體只在事件來時更新，不做這一步。conv 的逐次更新拿掉最後那一步，最終狀態比 catch-up 之前的值。
@@ -52,10 +52,10 @@
 - 答案 `scripts/net/gen_salt_conv_fc_net_ref.py`：
     - 單層腳本跟著改(行為不變)：
         - `gen_salt_conv_ref.py` 的逐筆迴圈多回傳 `writes`(每一次更新，照硬體順序)，官方 forward 加 `trace`。
-        - 抽出 `load_trained_version`(讀量化資料夾、test 樣本、`test_outputs.npz`)、`trained_layer_model`、`check_spike_count`、`bank_location`，`gen_salt_fc_ref.py` 改用同一套。重產的單層答案檔、資料檔要跟 HEAD 逐 byte 相同。
+        - 抽出 `load_trained_version`(讀量化模型、test 樣本)、`trained_layer_model`、`bank_location`，`gen_salt_fc_ref.py` 改用同一套。重產的單層答案檔、資料檔要跟 HEAD 逐 byte 相同。
     - conv 每一次更新交叉比對：
-        - 逐筆迴圈的 `writes` 依神經元(`o_c·H·W + o_y·W + o_x`，訓練端 `tile_channels` 的順序)分開，跟官方 `trace` 每顆前 n_real 步的 `v_steps`、`event_ms`、`spike_mask` 逐次比。
-        - n_real 從 `event_ms` 有值的步數拿(catch-up 那一步跟補齊的步是 nan)，並確認有值的步都在最前面。
+        - 逐筆迴圈的 `writes` 依神經元(`o_c·H·W + o_y·W + o_x`，channel 在最外層)分開，跟官方軌跡每顆前 n_real 步的 `v_steps`、`step_times`、`fired` 逐次比。
+        - n_real 從 `step_is_real` 的步數拿(catch-up 那一步跟補齊的步是 False)，並確認真事件的步都在最前面。
 - testbench `tb_salt_conv_fc_net_common.svh` + `_input_high.sv`(conv1 收得下就送)、`_input_random.sv`(每拍 7 成機率送)，腳本 `scripts/net/run_tb_salt_conv_fc_net.tcl`(支援 `NAME:value` 篩參數組，找不到答案檔時提示先跑答案腳本)。conv 的寫 port、記憶體快照用 generate 裡的 assign / `always @(snapshot_request)` 搬出來，判斷都在單一 `initial` 流程。
 - $n_{col}=4$、FIFO 16 時 FC 從來沒擋過上游。
     - $n_{col}=1$、FIFO 2 時反壓從 SaltFC 傳回轉接模組、conv2，兩組都要碰到。

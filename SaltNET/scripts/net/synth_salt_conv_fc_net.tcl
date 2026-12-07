@@ -47,7 +47,7 @@ set generics [concat {
     READ_LATENCY=2 COMPUTE_LATENCY=2 OVERLAP=1 SCAN_CELLS_PER_TICK=1
 } $version_generics]
 lappend generics STALE_CLEAR=[dict get $arguments stale_clear]
-# Exported .mem files of the trained model; out_weight.mem is packed for n_col = 4 (tools/export_fpga.py --fc-cols 4)
+# Exported .mem files of the trained model; out_weight.mem is packed for n_col = 4 (scripts/export_mem.py --fc-cols 4)
 set data_dir [file join $::synth_srcs_dir [quant_mem_dir $version]]
 foreach layer {CONV1 CONV2} {
     set file_prefix [string tolower $layer]

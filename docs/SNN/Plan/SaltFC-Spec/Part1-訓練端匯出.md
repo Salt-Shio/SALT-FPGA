@@ -4,17 +4,16 @@
 
 ## 範圍
 
-- 訓練端把 FC 層的權重、門檻、衰減表匯出成 `$readmemh` 用的 `.mem`，格式照這裡。
-- 程式改在訓練端。
-    - 這個 repo 只用它匯出的檔、在答案腳本 import 它的打包函式。
+- 把訓練端量化模型檔裡 FC 層的權重、門檻、衰減表匯出成 `$readmemh` 用的 `.mem`，格式照這裡。
+- 程式在這個 repo：`scripts/fpga_export.py`(打包函式)、`scripts/export_mem.py`(讀量化模型檔、給 $n_{col}$)(遷移到新訓練端 改)。原本在訓練端。
 
 ## 決策與理由
 
 - 跟 conv 同一套分工(SaltConv Part 3 權重讀取與 tap 選擇)：
-    - 打包函式加在訓練端 `salt_core/fpga_export.py`，`tools/export_fpga.py` 只負責讀 `model.npz`。
-    - 格式規格寫在這邊，訓練端 docstring 指過來，不在訓練端文件另寫一份。
+    - 打包函式放 `scripts/fpga_export.py`，`scripts/export_mem.py` 只負責讀量化模型檔。
+    - 格式規格寫在這邊，`scripts/fpga_export.py` 檔頭指過來。
 - FC 權重寬字的內容跟硬體參數 $n_{col}$(每列幾顆神經元)有關：匯出時傳入 $n_{col}$ 打包，換 $n_{col}$ 要重新匯出。
-- `tools/export_fpga.py` 用 `--fc-cols N` 給 $n_{col}$，所有 FC 層共用。
+- `scripts/export_mem.py` 用 `--fc-cols N` 給 $n_{col}$，所有 FC 層共用。
     - 網路有 FC 層卻沒給就報錯。之後有多層 FC 要各自設定，再改成逐層寫法。
 - 不 fire 的 FC 層(`v_th_int=None`)不寫門檻檔：實際的輸出層就是這樣，只有 `out_weight.mem`、`out_decay.mem`。
 - 「好幾個欄位接成一個寬字、第 0 個在最低位」收成一個函式，conv 權重、FC 權重、FC 門檻共用。
@@ -24,7 +23,7 @@
 
 ## 實作規則
 
-- 訓練端函式：`fc_weight_lines(q, weight_width, n_col)`、`fc_threshold_lines(v_th_int, n_out, membrane_width, n_col)`、`write_fc_layer_mem(out_dir, layer, params, weight_width, n_col)`。
+- 函式(`scripts/fpga_export.py`)：`fc_weight_lines(weight_codes, weight_width, n_col)`、`fc_threshold_lines(v_th, membrane_width, n_col)`，整層的三種檔在 `scripts/export_mem.py` 的 `fc_layer_lines`。
 - 權重檔：
     - 位址 $y\cdot n_{in}+\text{src}$，一行一個位址照位址排，不寫 `@位址`。
     - 一行是第 $y$ 列 $n_{col}$ 顆神經元連到 $\text{src}$ 的權重碼：
@@ -40,8 +39,8 @@
 
 ## 驗證
 
-- 訓練端 `salt_core/tests/test_fpga_export.py` 的手算例子：行的順序、位址 $y\cdot n_{in}+\text{src}$、最後一列補 0、寬字位元數不是 4 的倍數、$n_{col}=1$、$n_{col}>n_{out}$、門檻打包、拆回來等於 $q$、各種該 raise 的情況不寫檔。
-- 這邊用到匯出檔的 testbench 會比對：答案腳本用 `fc_weight_lines` 寫的權重檔，跟 `tools/export_fpga.py --fc-cols 4` 匯出的 `out_weight.mem` 逐 byte 相同(SaltFC Part 4 權重記憶體共用)。
+- `scripts/tests/test_fpga_export.py`、`scripts/tests/test_export_mem.py` 的手算例子：行的順序、位址 $y\cdot n_{in}+\text{src}$、最後一列補 0、寬字位元數不是 4 的倍數、$n_{col}=1$、$n_{col}>n_{out}$、門檻打包、拆回來等於 $q$、各種該 raise 的情況不寫檔。
+- 這邊用到匯出檔的 testbench 會比對：答案腳本用 `fc_weight_lines` 寫的權重檔，跟 `scripts/export_mem.py --fc-cols 4` 匯出的 `out_weight.mem` 逐 byte 相同(SaltFC Part 4 權重記憶體共用)。
 
 ## 概念
 

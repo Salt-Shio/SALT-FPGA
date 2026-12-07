@@ -65,7 +65,7 @@
 ## 驗證
 
 - 答案：`gen_salt_fc_ref.py` 每筆事件記下處理完之後全部 $n_{out}$ 顆的 $\hat V$，答案檔在 `out` 行之後加 `update <t> <V̂_0> … <V̂_{n_out-1}>`，每筆輸入事件一行。
-    - 官方改成 `FCLayer.forward(..., trace=True)`：`trace.v_steps` 是每一步寫回之後的暫存器值(fire 的已經歸 0)，前 $n_{real}$ 欄要跟逐筆迴圈逐筆、逐顆相同才寫檔。
+    - 官方開軌跡(salt 整數版網路)：`v_steps` 是每一步寫回之後的暫存器值(fire 的已經歸 0)，前 $n_{real}$ 欄要跟逐筆迴圈逐筆、逐顆相同才寫檔。
     - 訓練端在 `per-layer-quant` 的 `7a6a863`，只 import 不改。
         - 跑的時候加 `PYTHONDONTWRITEBYTECODE=1`，跑完訓練端 `git status` 不變。
 - SaltFC 的膜電位輸出：

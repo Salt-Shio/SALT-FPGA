@@ -26,7 +26,7 @@
 - $n_{col}$ 是 2 的次方時把 $x$ 接進低位，其他用加法。
     - 兩條分支都要測到。
 - 這段期間的零星工作：
-    - 答案一律用訓練端 salt_core 的函式產生，訓練端有對應函式卻沒用的只有 conv `tb_spike_select` 的送出順序，改成叫訓練端(寫進 SaltConv Part 6 fire 挑選與送出)。
+    - 小電路的答案照規格自己算，放 `scripts/reference_model.py`(salt 不公開這些函式)；整層、整條網路的答案拿 salt 整數版跑出來的結果核對(遷移到新訓練端 改)。
     - bank 排列、記憶體讀寫清除、FIFO、拍數、寬字切段這些訓練端沒有對應函式，不處理。
 
 ## 實作規則
@@ -44,8 +44,8 @@
 
 - testbench `sim_1/new/fc/tb_fc_spike_select.sv`，答案 `scripts/fc/gen_fc_spike_select_ref.py`，腳本 `scripts/fc/run_tb_fc_spike_select.tcl`。
 - 答案：
-    - 送出順序用訓練端 `salt_core.stream.extract_output_events_fc`(FC 層 forward 把 spike 排成下一層事件流的函式)。
-    - 每列窮舉合法行的子集合，做只有一筆輸入事件的 `spike_mask` 丟進去，前 `n_real_events` 筆的 `event_source_idx` 就是預期的 $i$。
+    - 送出順序用 `reference_model.spike_order`(同一筆事件內照神經元編號由小到大)(遷移到新訓練端 改)。
+    - 每列窮舉合法行的子集合，排出來的神經元編號就是預期的 $i$。
 - testbench 照預期順序一步一步比 `found`、`selected`、`selected_neuron`，每步用答案(不用 DUT 的 `selected`)清掉那一行。
 - 參數組 $(n_{out},n_{col})$：(10,4)、(10,3)、(13,5)、(20,8)、(5,1)、(3,4)、(2,8)、(1,1)。
 - 反向測試要抓到：
