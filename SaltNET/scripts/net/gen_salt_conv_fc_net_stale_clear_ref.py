@@ -2,8 +2,8 @@
 好幾筆 test 樣本接成一條不 reset 的長串流,時間位寬縮成 STREAM_TIME_WIDTH,讓時間戳記真的繞回
 (docs/SNN/Todo「時間處理 → T3」)。
 
-目標:時間繞回時,每一層每一次更新的 (t, V̂)、每一個 spike 照樣跟訓練端對上。
-- 訓練端用完整的時間(不繞回)算,所以它的答案就是正確答案;硬體的時間只有 STREAM_TIME_WIDTH 位元,
+目標:時間繞回時,每一層每一次更新的 (t, V̂)、每一個 spike 照樣跟 salt 對上。
+- salt 用完整的時間(不繞回)算,所以它的答案就是正確答案;硬體的時間只有 STREAM_TIME_WIDTH 位元,
   答案檔裡的時間都寫 mod 2^W(W = STREAM_TIME_WIDTH)。
 - 沒有掃描時,隔 2^W ~ 2^W + Δt_max 才再被更新、而且電位不是 0 的神經元會算錯(Δt 繞回後算成 0~Δt_max)。
   這條串流刻意製造這種神經元,這支腳本數出兩層 conv 各有幾次這種更新,都要大於 0;
@@ -22,8 +22,8 @@
 FC 整層共用 t_last:這條串流 FC 相鄰兩筆輸入要隔不到 2^W,FC 的過期標記關掉也不會算錯,反向測試(STALE_CLEAR = 0)的錯
 都來自 conv;FC 的過期標記另外由 scripts/fc/gen_salt_fc_stale_clear_ref.py 測(T4)。
 
-答案用訓練端的函式算,跟 gen_salt_conv_fc_net_ref.py 一樣每一層兩份互相比對(官方 forward trace、逐筆迴圈),
-差別只有:輸入是上面的串流、時間不檢查 TIME_WIDTH、不跟 eval/test_outputs.npz 比(那是一筆一筆樣本的結果)。
+每一層兩份答案互相比對(官方 salt 軌跡、逐筆迴圈),同 gen_salt_conv_fc_net_ref.py,
+差別只有:輸入是上面的串流、時間不檢查 TIME_WIDTH。
 
 答案檔格式同 gen_salt_conv_fc_net_ref.py(整條串流是一筆 sample),時間寫 mod 2^W;
 conv1_state、conv2_state 每行最後多一欄 clear_rule,說串流結束時這格可不可以被掃描清成全 0:
@@ -57,13 +57,14 @@ sys.path.insert(0, str(SCRIPTS_DIR))   # scripts/:quant_versions.py
 import gen_salt_conv_fc_net_ref as net_ref  # noqa: E402
 import gen_salt_conv_ref as conv_ref  # noqa: E402
 import gen_salt_fc_ref as fc_ref  # noqa: E402
-from quant_versions import QUANT_RUN_DIR, SATURATE_VERSION, WRAP_VERSION  # noqa: E402
+import salt_runner  # noqa: E402
+from quant_versions import SATURATE_VERSION, WRAP_VERSION  # noqa: E402
 
 STREAM_TIME_WIDTH = 11              # W:2,048 ms 繞回,門檻 1,024;conv1 每個刻度掃一格還滿足 P <= 2^(W-1) 的最小值
 SCAN_CELLS_PER_TICK = 1             # N,同 run_tb_salt_conv_fc_net.tcl 的參數組
 DENSE_SAMPLES = tuple(range(1, 16))
 REPEATED_SAMPLE = 0
-STREAM_SAMPLE_COUNT = 16            # test 評估取樣的前幾筆(同一個 seed,前 conv_ref.SAMPLE_COUNT 筆跟其他答案相同)
+STREAM_SAMPLE_COUNT = 16            # test 抽樣的前幾筆(同一個 seed,前 conv_ref.SAMPLE_COUNT 筆跟其他答案相同)
 FILLER_PIXEL = (0, 0, 0)            # (c, y, x)
 FILLER_INTERVAL = 50                # ms
 
@@ -77,23 +78,14 @@ def scan_period(params: conv_ref.ParamSet) -> int:
     return tick_interval * -(-bank_depth // SCAN_CELLS_PER_TICK)
 
 
-def load_stream_samples(training: dict, training_repo: Path, version: str, trained_raw):
-    """test 評估取樣的前 STREAM_SAMPLE_COUNT 筆(同 conv_ref.load_trained_version 的取法,多取幾筆);
-    確認前 conv_ref.SAMPLE_COUNT 筆跟它取的相同。回傳每筆的 (時間, 輸入編號)。"""
-    quant_dir = training_repo / QUANT_RUN_DIR / version
-    model_file = training["load_quantized"](quant_dir / "model.npz")
-    evaluation = training["yaml"].safe_load((quant_dir / "eval" / "test.yaml").read_text(encoding="utf-8"))
-    split = training["NMNISTDataset"](training["DATASET_ROOT"],
-                                      max_events=model_file.metadata["data"]["max_events"]).build_split(
-        seed=evaluation["seed"], n_samples=STREAM_SAMPLE_COUNT, which="test")
-    raw = training["split_input_events"](split, model_file.network.input_shape)
-    times, sources, counts = (np.asarray(a) for a in (raw.event_times, raw.source_idx, raw.n_real_events))
-    trained_times, trained_sources = np.asarray(trained_raw.event_times), np.asarray(trained_raw.source_idx)
-    if not (np.array_equal(times[:conv_ref.SAMPLE_COUNT], trained_times)
-            and np.array_equal(sources[:conv_ref.SAMPLE_COUNT], trained_sources)):
-        raise RuntimeError(f"{version}:多取的樣本前 {conv_ref.SAMPLE_COUNT} 筆跟評估取樣不同")
-    return [(times[i, :counts[i]].astype(np.int64), sources[i, :counts[i]].astype(np.int64))
-            for i in range(STREAM_SAMPLE_COUNT)]
+def load_stream_samples(trained_samples: list, input_shape: tuple) -> list:
+    """test 抽樣的前 STREAM_SAMPLE_COUNT 筆(同 conv_ref.load_trained_version 的取法,多取幾筆);
+    確認前 conv_ref.SAMPLE_COUNT 筆跟它取的相同。回傳每筆的 (事件時間, 輸入編號)。"""
+    samples = salt_runner.load_test_events(STREAM_SAMPLE_COUNT, conv_ref.TEST_SEED, conv_ref.MAX_EVENTS)
+    for index, trained_events in enumerate(trained_samples):
+        if not np.array_equal(samples[index], trained_events):
+            raise RuntimeError(f"多取的樣本第 {index} 筆跟前 {conv_ref.SAMPLE_COUNT} 筆的抽法不同")
+    return [(events[:, 3], salt_runner.flatten_sources(events, input_shape)) for events in samples]
 
 
 def build_stream(samples: list, input_shape: tuple, decay_table_depth: int) -> tuple[np.ndarray, np.ndarray]:
@@ -122,14 +114,13 @@ def build_stream(samples: list, input_shape: tuple, decay_table_depth: int) -> t
     return np.concatenate(parts_time), np.concatenate(parts_source)
 
 
-def wrong_without_scan_count(trace, decay_table_depth: int) -> int:
+def wrong_without_scan_count(official: dict, decay_table_depth: int) -> int:
     """沒有掃描就會算錯的更新次數:真實 Δt >= 2^W、Δt mod 2^W <= Δt_max、更新前電位不是 0。
-    trace 每顆神經元前幾步是真事件(event_ms 有值),第一步之前電位是 0。"""
-    membrane = np.asarray(trace.v_steps)
-    event_ms = np.asarray(trace.event_ms)
-    delta_t = event_ms[:, 1:] - event_ms[:, :-1]
-    real = np.isfinite(delta_t)
-    delta_t = np.where(real, delta_t, 0).astype(np.int64)
+    軌跡每顆神經元前幾步是真事件(step_is_real),第一步之前電位是 0。"""
+    membrane, step_times, is_real = official["v_steps"], official["step_times"], official["step_is_real"]
+    delta_t = step_times[:, 1:].astype(np.int64) - step_times[:, :-1]
+    real = is_real[:, 1:]   # 真事件是每顆神經元最前面那幾步,後一步是真事件時前一步也是
+    delta_t = np.where(real, delta_t, 0)
     wraps = (delta_t >= 2 ** STREAM_TIME_WIDTH) & (delta_t % 2 ** STREAM_TIME_WIDTH <= decay_table_depth)
     return int(np.sum(real & wraps & (membrane[:, :-1] != 0)))
 
@@ -149,10 +140,10 @@ def wrapped(values):
     return np.asarray(values, dtype=np.int64) % 2 ** STREAM_TIME_WIDTH
 
 
-def build_reference(training: dict, training_repo: Path, mem_dir: Path, out_dir: Path, version: str) -> None:
-    trained = conv_ref.load_trained_version(training, training_repo, version)
-    model_file = trained["model_file"]
-    layer_names = [layer.name for layer in model_file.network.layers]
+def build_reference(training_repo: Path, mem_dir: Path, out_dir: Path, version: str) -> None:
+    trained = conv_ref.load_trained_version(training_repo, version)
+    model = trained["model"]
+    layer_names = list(model.network.names)
     if layer_names != [*net_ref.CONV_LAYERS, fc_ref.TRAINED_LAYER]:
         raise RuntimeError(f"{version} 的層是 {layer_names},整個網路的答案要改")
 
@@ -160,44 +151,44 @@ def build_reference(training: dict, training_repo: Path, mem_dir: Path, out_dir:
     for layer_name in net_ref.CONV_LAYERS:
         params = [p for v, name, p in conv_ref.TRAINED_SETS if v == version and name == layer_name][0]
         params = dataclasses.replace(params, time_width=STREAM_TIME_WIDTH)
-        conv_models[layer_name] = conv_ref.trained_layer_model(training, model_file, version, layer_name, params,
-                                                               mem_dir)
+        conv_models[layer_name] = conv_ref.trained_layer_model(model, version, layer_name, params, mem_dir)
     fc_params = [p for v, p in fc_ref.TRAINED_SETS if v == version][0]
     fc_params = dataclasses.replace(fc_params, neurons_per_row=4, time_width=STREAM_TIME_WIDTH)
-    fc_layer, fc_model = fc_ref.trained_layer_model(training, model_file, version, fc_params)
-    fc_ref.check_exported_files(training, version, fc_params, out_dir)   # n_col = 4 的資料檔跟匯出的相同
+    fc_model = fc_ref.trained_layer_model(model, version, fc_params)
+    fc_ref.check_exported_files(version, fc_params, out_dir)   # n_col = 4 的資料檔跟匯出的相同
 
     # 串流、前提
-    samples = load_stream_samples(training, training_repo, version, trained["raw"])
+    samples = load_stream_samples(trained["samples"], model.network.input_shape)
     decay_table_depth = conv_models["conv1"][2].params.decay_table_depth
-    in_time, in_source = build_stream(samples, model_file.network.input_shape, decay_table_depth)
+    in_time, in_source = build_stream(samples, model.network.input_shape, decay_table_depth)
     max_gap = int(np.diff(in_time).max())
-    max_period = max(scan_period(model.params) for _, _, model in conv_models.values())
+    max_period = max(scan_period(layer_model.params) for _, _, layer_model in conv_models.values())
     gap_limit = 2 ** STREAM_TIME_WIDTH - 2 ** (STREAM_TIME_WIDTH - 1) - max_period
     if max_gap >= gap_limit:
         raise RuntimeError(f"{version}:輸入相鄰兩筆最多隔 {max_gap} ms,前提要小於 {gap_limit}")
-    stream = model_file.network.input_stream(training["InputEvents"].checked(in_time, in_source, len(in_time)))
+    layers = trained["runner"].run(in_time, in_source, trace=True)
 
     in_events = None
     conv_results = {}
+    in_times, in_sources = in_time, in_source
     for layer_name in net_ref.CONV_LAYERS:
-        _, layer, model = conv_models[layer_name]
-        params = model.params
-        events = conv_ref.stream_events(stream, params.in_rows, params.in_cols)
+        _, _, layer_model = conv_models[layer_name]
+        params = layer_model.params
+        events = conv_ref.stream_events(in_times, in_sources, params.in_rows, params.in_cols)
         if in_events is None:
             in_events = events
-        output = model.official_forward(stream, layer.max_queue_len, layer.max_out_spikes, trace=True)
-        loop_result = model.run_events(events)
-        conv_ref.check_against_official(model, events, loop_result, output)
-        net_ref.check_writes_against_trace(version, layer_name, 0, params, loop_result["writes"], output.trace)
-        wrong_count = wrong_without_scan_count(output.trace, params.decay_table_depth)
+        official = layers[layer_name]
+        loop_result = layer_model.run_events(events)
+        conv_ref.check_against_official(layer_model, events, loop_result, official)
+        net_ref.check_writes_against_trace(version, layer_name, 0, params, loop_result["writes"], official)
+        wrong_count = wrong_without_scan_count(official, params.decay_table_depth)
         if wrong_count == 0:
             raise RuntimeError(f"{version} {layer_name}:沒有掃描也不會算錯的串流,反向測試抓不到東西")
         print(f"{version} {layer_name}:沒有掃描就會算錯的更新 {wrong_count} 次,P = {scan_period(params)} ms")
         conv_results[layer_name] = (params, loop_result)
-        stream = output.stream
+        in_times, in_sources = official["out_times"], official["out_sources"]
 
-    fc_events = fc_ref.stream_events(stream)
+    fc_events = fc_ref.stream_events(in_times, in_sources)
     fc_max_gap = int(np.diff(fc_events[:, 1]).max())
     if fc_max_gap >= 2 ** STREAM_TIME_WIDTH:
         raise RuntimeError(f"{version}:FC 相鄰兩筆輸入隔 {fc_max_gap} ms,這條串流要隔不到 2^W(FC 的過期標記另外測)")
@@ -206,9 +197,8 @@ def build_reference(training: dict, training_repo: Path, mem_dir: Path, out_dir:
                           for oc, oy, ox, _ in conv2_result["outputs"]], dtype=np.int64)
     if not np.array_equal(flattened, fc_events[:, 0]):
         raise RuntimeError(f"{version}:conv2 輸出攤平跟 FC 輸入的 src 不同")
-    fc_output = fc_model.official_forward(fc_layer, stream)
     fc_result = fc_model.run_events(fc_events)
-    fc_ref.check_against_official(fc_model, fc_events, fc_result, fc_output)
+    fc_ref.check_against_official(fc_model, fc_events, fc_result, layers[fc_ref.TRAINED_LAYER])
 
     # 答案檔:時間 mod 2^W
     now = int(in_events[-1, 3])
@@ -243,15 +233,15 @@ def build_reference(training: dict, training_repo: Path, mem_dir: Path, out_dir:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--training-repo", required=True, type=Path, help="Spiking-Affine-Lazy-Training 的根目錄")
-    parser.add_argument("--mem-dir", required=True, type=Path, help="SaltNET.srcs/sources_1/mem,訓練端匯出的資料檔")
+    parser.add_argument("--training-repo", required=True, type=Path, help="訓練端(Spiking-Affine-Lazy-Training)的根目錄")
+    parser.add_argument("--mem-dir", required=True, type=Path, help="SaltNET.srcs/sources_1/mem,匯出的資料檔")
     parser.add_argument("--out-dir", required=True, type=Path,
                         help="答案檔輸出目錄,FC 的 n_col = 4 資料檔也在這裡(gen_salt_conv_fc_net_ref.py 寫的)")
     args = parser.parse_args()
 
-    training = net_ref.load_training(args.training_repo)
+    salt_runner.setup_salt(args.training_repo)
     for version in (WRAP_VERSION, SATURATE_VERSION):
-        build_reference(training, args.training_repo, args.mem_dir, args.out_dir, version)
+        build_reference(args.training_repo, args.mem_dir, args.out_dir, version)
 
 
 if __name__ == "__main__":
