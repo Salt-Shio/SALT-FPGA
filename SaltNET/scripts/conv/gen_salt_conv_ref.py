@@ -5,10 +5,10 @@
 out_ready 一直是 1 時的拍數。
 
 答案有兩份,互相比對,一致才寫答案檔:
-- 官方:訓練端 ConvLayer.forward + QuantBackend(整層的整數掃描,輸出事件流照 salt_core/stream.py 排序)。
-  佇列容量不夠時結果會被截斷,這時把容量放大到 diag.needed 再跑一次。
-- 逐筆迴圈:照硬體的做法一筆事件一筆事件、一個 o_c 一個 o_c 算,候選用訓練端 _axis_candidates,
-  更新用訓練端 apply_decay_table_int + process_event。官方答案沒有的三樣東西從這裡來:
+- 官方:salt 整數版網路的這一層(salt_runner.SaltRunner,容量放不下時 salt 自己放大重跑),
+  輸出事件流照 salt 的排序。
+- 逐筆迴圈:照硬體的做法一筆事件一筆事件、一個 o_c 一個 o_c 算,候選用 reference_model.axis_candidates,
+  更新用 reference_model.decay_lookup + neuron_update。官方答案沒有的三樣東西從這裡來:官方答案沒有的三樣東西從這裡來:
     每顆神經元的 t_last、每筆事件每個 o_c fire 的個數 k(算拍數)、做完最後一筆事件時的 V̂。
   官方的 v_final 多做了一步 catch-up:每顆神經元再衰減到樣本最後一筆事件的時間(權重 0)。
   逐筆迴圈補上同一步之後要等於官方的 v_final,輸出事件序列也要完全相同。
@@ -29,12 +29,11 @@ out_ready 一直是 1 時的拍數。
     答案檔對 CYCLE_CONFIGS 裡每組 (R, C, OVERLAP) 各列一個拍數,testbench 照自己的參數挑。
 
 參數組分兩種:
-- 訓練端的 conv1、conv2,繞回版、飽和版各一份,輸入是 test 的前 SAMPLE_COUNT 筆(量化資料夾 eval/test.yaml
-  記的評估取樣,跟 eval/test_outputs.npz 的前幾筆相同);conv2 的輸入是訓練端 conv1 的輸出。
-  權重檔、門檻檔、衰減表檔用 SaltNET.srcs/sources_1/mem/<量化資料夾>/ 匯出的,這裡會確認內容跟 model.npz 相同。
-  每層 spike 數跟 eval/test_outputs.npz 的 spike_count 比對(那一筆沒被截斷時)。
+- 訓練端的 conv1、conv2,繞回版、飽和版各一份,輸入是 test 用 seed 0 抽的 SAMPLE_COUNT 筆(data.load_split,
+  每筆取前 MAX_EVENTS 筆事件,兩版同一批);conv2 的輸入是 salt 算出的 conv1 的輸出。
+  權重檔、門檻檔、衰減表檔用 SaltNET.srcs/sources_1/mem/<量化資料夾>/ 匯出的,這裡會確認內容跟量化模型檔相同。
 - 人工參數組:隨機權重、門檻、衰減表、事件,門檻壓低讓同一個 o_c 常有多個 fire;
-  三個資料檔用訓練端 salt_core.fpga_export 的函式寫,跟答案放在同一個目錄。
+  三個資料檔用 fpga_export 的函式寫,跟答案放在同一個目錄。
 
 答案檔一行一筆,第一個欄位是種類,欄位以空白分隔,全部十進位,有號數直接寫負號:
     coverage <stall_on_compute_cycle> <stall_with_more_left> <stall_last_of_oc> <stall_last_of_event_next_queued> <stall_last_of_event>
@@ -77,12 +76,17 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # scripts/:quant_versions.py
-from quant_versions import QUANT_RUN_DIR, SATURATE_VERSION, WRAP_VERSION  # noqa: E402  量化資料夾,換權重改 quant_versions.txt
+import salt_runner  # noqa: E402
+from fpga_export import conv_weight_lines, decay_lines, threshold_lines, write_mem  # noqa: E402
+from quant_versions import SATURATE_VERSION, WRAP_VERSION, load_quant_model_of  # noqa: E402  量化資料夾,換權重改 quant_versions.txt
+from reference_model import axis_candidates, decay_lookup, neuron_update, unravel_conv_source  # noqa: E402
+
 SAMPLE_COUNT = 10
 TRAINED_TIME_WIDTH = 16
 TRAINED_WEIGHT_WIDTH = 7
 SEED = 0
-MAX_CAPACITY_RETRIES = 8   # 官方 forward 容量不夠時最多放大幾次
+TEST_SEED = 0       # test 抽樣的種子
+MAX_EVENTS = 2000   # test 每筆樣本取前幾筆事件
 # 答案檔列拍數的 (R, C, OVERLAP),R、C 各 1~2,順序是 ((R-1)*2 + (C-1))*2 + OVERLAP;
 # tb_salt_conv_common.svh 挑拍數用同一個順序
 CYCLE_CONFIGS = tuple((read_latency, compute_latency, overlap)
@@ -185,11 +189,9 @@ def write_lines(path: Path, lines: list[str]) -> None:
 
 
 class LayerModel:
-    """一層的參數跟訓練端的函式:官方整層 forward、逐筆迴圈。"""
+    """一層的參數跟兩份答案:salt 整數版(官方)、逐筆迴圈。"""
 
-    def __init__(self, training: dict, params: ParamSet, q: np.ndarray, thresholds: np.ndarray,
-                 decay_table: np.ndarray):
-        self.training = training
+    def __init__(self, params: ParamSet, q: np.ndarray, thresholds: np.ndarray, decay_table: np.ndarray):
         self.params = params
         self.q = np.asarray(q, dtype=np.int64)
         self.thresholds = np.asarray(thresholds, dtype=np.int64)
@@ -197,81 +199,58 @@ class LayerModel:
         self.round_mode = "round" if params.round_enabled else "truncate"
         self.overflow_mode = "saturate" if params.saturate_enabled else "wrap"
 
-        jax, jnp = training["jax"], training["jnp"]
-        decay_table_int = jnp.asarray(self.decay_table, dtype=jnp.int32)
-
-        def update(v0, delta_t, q_code, threshold):
-            a_int, is_identity = training["apply_decay_table_int"](delta_t, decay_table_int)
-            result = training["process_event"](v0, a_int, is_identity, q_code, threshold,
-                                               f_a=params.decay_frac_width, f_V=params.membrane_frac_width,
-                                               i_V=params.membrane_int_width, round_mode=self.round_mode,
-                                               overflow_mode=self.overflow_mode)
-            return result.v_final, result.is_spiked
-
-        self.update = jax.jit(update)
-
-    def layer(self, max_queue_len: int, max_out_spikes: int):
+    def update(self, v0, delta_t, q_code, threshold):
+        """一批神經元各處理一筆事件,回傳 (V̂_new, 有沒有 fire)。"""
         p = self.params
-        return self.training["ConvLayer"](name="conv", ic=p.in_channels, h_in=p.in_rows, w_in=p.in_cols,
-                                          oc=p.out_channels, k=p.kernel_size, s=p.stride, p=p.padding,
-                                          init_k=1.0, max_queue_len=max_queue_len, max_out_spikes=max_out_spikes)
+        decay_code, is_same_time = decay_lookup(delta_t, self.decay_table)
+        _, spike, v_final = neuron_update(q_code, v0, decay_code, is_same_time, threshold, f_a=p.decay_frac_width,
+                                          f_V=p.membrane_frac_width, membrane_width=p.membrane_width,
+                                          round_mode=self.round_mode, overflow_mode=self.overflow_mode)
+        return v_final, spike.astype(bool)
 
-    def quantized_params(self):
-        jnp = self.training["jnp"]
+    def single_layer_runner(self) -> salt_runner.SaltRunner:
+        """只有這一層的 salt 網路(層名 conv),輸入形狀、幾何、量化參數照參數組。人工參數組的官方答案用它跑。"""
+        from salt.decoders import Rate
+        from salt.layers.conv import ConvConfig
+        from salt.network import Network
+        from salt.quant_params import FixedRegister, QuantSpec, make_quant_params
+
         p = self.params
-        n_neurons = p.out_channels * p.out_rows * p.out_cols
-        v_th = np.repeat(self.thresholds, p.out_rows * p.out_cols)
-        return self.training["QuantizedLayerParams"](
-            q=jnp.asarray(self.q, dtype=jnp.int32), decay_table_int=jnp.asarray(self.decay_table, dtype=jnp.int32),
-            v_th_int=jnp.asarray(v_th, dtype=jnp.int32), scale=jnp.ones(n_neurons, dtype=jnp.float32),
-            f_a=p.decay_frac_width, f_V=p.membrane_frac_width, i_V=p.membrane_int_width,
-            overflow_mode=self.overflow_mode, round_mode=self.round_mode)
-
-    def official_forward(self, in_stream, max_queue_len: int, max_out_spikes: int, trace: bool = False):
-        """訓練端整層 forward;容量不夠就放大到 diag.needed 再跑,直到放得下。回傳 LayerOutput;trace=True 時帶逐步軌跡。
-        被截斷的那次算出的 needed 可能還不夠(截掉的事件後面還有),長串流要放大好幾次。"""
-        backend = self.training["QuantBackend"]()   # 捨入、溢位規則照 quantized_params
-        layer = self.layer(max_queue_len, max_out_spikes)
-        output = layer.forward(self.quantized_params(), in_stream, backend=backend, trace=trace)
-        for _ in range(MAX_CAPACITY_RETRIES):
-            if bool(layer.capacity.fits(output.diag)):
-                return output
-            needed = output.diag.needed
-            max_queue_len = max(max_queue_len, int(needed["max_queue_len"]))
-            max_out_spikes = max(max_out_spikes, int(needed["max_out_spikes"]))
-            layer = self.layer(max_queue_len, max_out_spikes)
-            output = layer.forward(self.quantized_params(), in_stream, backend=backend, trace=trace)
-        if not bool(layer.capacity.fits(output.diag)):
-            raise RuntimeError(f"放大容量 {MAX_CAPACITY_RETRIES} 次之後還是放不下")
-        return output
+        network = Network(input_shape=(p.in_channels, p.in_rows, p.in_cols),
+                          layer_configs=[ConvConfig(channels=p.out_channels, kernel=p.kernel_size, stride=p.stride,
+                                                    padding=p.padding, tau=16.0, fires=True, v_th=1.0, alpha=2.0,
+                                                    init_k=1.0, name="conv")],
+                          decoder=Rate())
+        spec = QuantSpec(weight_bits=p.weight_width, granularity="per_channel", clip_percentile=100.0,
+                         f_a=p.decay_frac_width, f_V=p.membrane_frac_width, round_mode=self.round_mode,
+                         overflow_mode=self.overflow_mode, register=FixedRegister(bits=p.membrane_width))
+        params = make_quant_params(spec, register_bits=p.membrane_width,
+                                   weight_codes=self.q.reshape(p.out_channels, -1),
+                                   scales=np.ones(p.out_channels, dtype=np.float32), decay_table=self.decay_table,
+                                   v_th=self.thresholds)
+        return salt_runner.SaltRunner(network, {"conv": params})
 
     def run_events(self, events: np.ndarray) -> dict:
         """逐筆迴圈。events: (n, 4) 的 (x, y, c, t)。回傳輸出事件、每 (事件, o_c) 的 k、拍數、最後的 V̂、t_last,
         以及每一次更新(writes):(更新次數, 6) 的 (o_c, o_y, o_x, V̂_new, t, fire),照硬體寫回的順序
         (事件 -> o_c -> 候選 (o_y, o_x) 由小到大;同一個 (事件, o_c) 的候選在硬體上是同一拍寫回)。"""
         p = self.params
-        jnp = self.training["jnp"]
         bank_count = p.bank_count
-        candidate_count = (p.kernel_size - 1) // p.stride + 1   # 訓練端的寫法,跟 ceil(K/S) 相同
+        candidate_count = (p.kernel_size - 1) // p.stride + 1   # ceil(K/S) 的整數寫法
         if candidate_count != bank_count:
             raise RuntimeError(f"候選數 {candidate_count} 跟 bank 數 {bank_count} 不一致")
-        axis_candidates = self.training["_axis_candidates"]
-        out_y, valid_y, tap_y = (np.asarray(a) for a in axis_candidates(
-            jnp.asarray(events[:, 1], dtype=jnp.int32), p.kernel_size, p.stride, p.padding, candidate_count,
-            p.out_rows))
-        out_x, valid_x, tap_x = (np.asarray(a) for a in axis_candidates(
-            jnp.asarray(events[:, 0], dtype=jnp.int32), p.kernel_size, p.stride, p.padding, candidate_count,
-            p.out_cols))
+        out_y, valid_y, tap_y = axis_candidates(events[:, 1], p.kernel_size, p.stride, p.padding, candidate_count,
+                                                p.out_rows)
+        out_x, valid_x, tap_x = axis_candidates(events[:, 0], p.kernel_size, p.stride, p.padding, candidate_count,
+                                                p.out_cols)
 
         membrane = np.zeros((p.out_channels, p.out_rows, p.out_cols), dtype=np.int64)
         last_time = np.zeros_like(membrane)
-        # 固定長度送進 jit,不用每種候選數各編譯一次;多出來的位置 Δt=0、q=0,結果不用
-        slot_count = p.out_channels * bank_count * bank_count
         outputs = []
         fire_counts = np.zeros((len(events), p.out_channels), dtype=np.int64)
         event_writes = []   # 每筆事件一個 (這筆事件的更新次數, 6)
         for event_index, (x, y, c, t) in enumerate(events):
-            # 兩軸都合法才是候選;候選照 (o_y, o_x) 由小到大排(_axis_candidates 的 o 隨 index 遞增)
+            # 兩軸都合法才是候選;候選照 (o_y, o_x) 由小到大排(單軸候選的 o 隨 index 遞增)
             spatial = [(int(out_y[event_index, i]), int(tap_y[event_index, i]),
                         int(out_x[event_index, j]), int(tap_x[event_index, j]))
                        for i in range(candidate_count) if valid_y[event_index, i]
@@ -285,19 +264,11 @@ class LayerModel:
             kx_index = np.tile([s[3] for s in spatial], p.out_channels)
             used = len(oc_index)
 
-            v0 = np.zeros(slot_count, dtype=np.int32)
-            delta_t = np.zeros(slot_count, dtype=np.int32)
-            q_code = np.zeros(slot_count, dtype=np.int32)
-            threshold = np.zeros(slot_count, dtype=np.int32)
-            v0[:used] = membrane[oc_index, oy_index, ox_index]
-            delta_t[:used] = t - last_time[oc_index, oy_index, ox_index]
-            q_code[:used] = self.q[oc_index, c, ky_index, kx_index]
-            threshold[:used] = self.thresholds[oc_index]
-            if np.any(delta_t[:used] < 0):
+            delta_t = t - last_time[oc_index, oy_index, ox_index]
+            if np.any(delta_t < 0):
                 raise RuntimeError(f"事件 {event_index} 的時間比 t_last 早")
-            v_final, is_spiked = self.update(v0, delta_t, q_code, threshold)
-            v_final = np.asarray(v_final)[:used]
-            is_spiked = np.asarray(is_spiked)[:used]
+            v_final, is_spiked = self.update(membrane[oc_index, oy_index, ox_index], delta_t,
+                                             self.q[oc_index, c, ky_index, kx_index], self.thresholds[oc_index])
 
             membrane[oc_index, oy_index, ox_index] = v_final
             last_time[oc_index, oy_index, ox_index] = t
@@ -315,30 +286,30 @@ class LayerModel:
 
     def catch_up(self, membrane: np.ndarray, last_time: np.ndarray, end_time: int) -> np.ndarray:
         """官方 v_final 的最後一步:每顆神經元衰減到 end_time,權重 0。回傳攤平成神經元編號順序的 V̂。"""
-        flat_membrane = membrane.reshape(-1).astype(np.int32)
-        delta_t = (end_time - last_time.reshape(-1)).astype(np.int32)
-        threshold = np.repeat(self.thresholds, self.params.out_rows * self.params.out_cols).astype(np.int32)
+        flat_membrane = membrane.reshape(-1)
+        delta_t = end_time - last_time.reshape(-1)
+        threshold = np.repeat(self.thresholds, self.params.out_rows * self.params.out_cols)
         v_final, is_spiked = self.update(flat_membrane, delta_t, np.zeros_like(flat_membrane), threshold)
-        if np.any(np.asarray(is_spiked)):
+        if np.any(is_spiked):
             raise RuntimeError("catch-up 時 fire 了,逐筆迴圈的輸出會少這幾個")
-        return np.asarray(v_final)
+        return v_final
 
 
-def check_against_official(model: LayerModel, events: np.ndarray, loop_result: dict, output) -> None:
-    """逐筆迴圈跟官方整層 forward 比:輸出事件序列、catch-up 之後的 V̂。不一致就 raise。"""
+def check_against_official(model: LayerModel, events: np.ndarray, loop_result: dict, official: dict) -> None:
+    """逐筆迴圈跟官方(salt 這一層的輸出)比:輸出事件序列、catch-up 之後的 V̂。不一致就 raise。"""
     p = model.params
-    n_out = int(output.stream.n_real_events)
-    official_idx = np.asarray(output.stream.event_source_idx)[:n_out]
-    official_time = np.asarray(output.stream.event_times)[:n_out]
+    official_idx = official["out_sources"]
+    official_time = official["out_times"]
+    n_out = len(official_idx)
     hw = p.out_rows * p.out_cols
     loop_idx = np.array([oc * hw + oy * p.out_cols + ox for oc, oy, ox, _ in loop_result["outputs"]], dtype=np.int64)
-    loop_time = np.array([t for *_, t in loop_result["outputs"]], dtype=np.float64)
+    loop_time = np.array([t for *_, t in loop_result["outputs"]], dtype=np.int64)
     if len(loop_idx) != n_out or not np.array_equal(loop_idx, official_idx) or \
             not np.array_equal(loop_time, official_time):
         raise RuntimeError(f"輸出事件序列不一致:逐筆迴圈 {len(loop_idx)} 筆,官方 {n_out} 筆")
     end_time = int(events[-1, 3]) if len(events) else 0   # 沒有輸入事件時 V̂ 全 0,衰減到哪裡都一樣
     caught_up = model.catch_up(loop_result["membrane"], loop_result["last_time"], end_time)
-    official_v = np.asarray(output.result.v_final)
+    official_v = official["v_final"]
     if not np.array_equal(caught_up, official_v):
         bad = np.flatnonzero(caught_up != official_v)
         raise RuntimeError(f"catch-up 之後的 V̂ 有 {bad.size} 顆跟官方不同,例如神經元 {bad[:5].tolist()}")
@@ -422,93 +393,77 @@ def check_time_width(params: ParamSet, events: np.ndarray) -> None:
         raise RuntimeError(f"事件時間 {events[:, 3].max()} 超出 TIME_WIDTH={params.time_width}")
 
 
-def stream_events(stream, in_rows: int, in_cols: int) -> np.ndarray:
-    """訓練端 EventStream 的真事件 -> (n, 4) 的 (x, y, c, t)。"""
-    n = int(stream.n_real_events)
-    source = np.asarray(stream.event_source_idx)[:n].astype(np.int64)
-    times = np.asarray(stream.event_times)[:n]
-    if not np.all(times == np.floor(times)):
-        raise RuntimeError("事件時間不是整數毫秒")
-    hw = in_rows * in_cols
-    return np.stack([source % hw % in_cols, source % hw // in_cols, source // hw, times.astype(np.int64)], axis=1)
+def stream_events(times: np.ndarray, sources: np.ndarray, in_rows: int, in_cols: int) -> np.ndarray:
+    """事件流的真事件(時間、來源編號 c*H*W + y*W + x)-> (n, 4) 的 (x, y, c, t)。"""
+    x, y, c = unravel_conv_source(sources, in_rows, in_cols)
+    return np.stack([x, y, c, np.asarray(times, dtype=np.int64)], axis=1)
 
 
 def check_mem_file(path: Path, expected_lines: list[str]) -> None:
     actual = path.read_text(encoding="ascii").split()
     if actual != expected_lines:
-        raise RuntimeError(f"{path} 的內容跟 model.npz 匯出的不同")
+        raise RuntimeError(f"{path} 的內容跟量化模型檔匯出的不同")
 
 
-def load_trained_version(training: dict, training_repo: Path, version: str) -> dict:
-    """一個量化資料夾:model.npz、test 評估取樣的前 SAMPLE_COUNT 筆輸入、eval/test_outputs.npz 的逐筆結果。
-    FC、整個網路的答案腳本也用這個函式,training 只要有這裡用到的幾個 key。"""
-    quant_dir = training_repo / QUANT_RUN_DIR / version
-    model_file = training["load_quantized"](quant_dir / "model.npz")
-    evaluation = training["yaml"].safe_load((quant_dir / "eval" / "test.yaml").read_text(encoding="utf-8"))
-    if evaluation["which"] != "test" or evaluation["n_samples"] < SAMPLE_COUNT:
-        raise RuntimeError(f"{version} 的 eval/test.yaml 不是 test 的評估,或筆數不夠")
-    with np.load(quant_dir / "eval" / "test_outputs.npz") as npz:
-        test_outputs = {key: npz[key] for key in npz.files}
-    # 同一個 seed 抽 n 筆等於抽更多筆時的前 n 筆(訓練端 example/quantize.py _build_split),跟評估的前幾筆相同
-    split = training["NMNISTDataset"](training["DATASET_ROOT"],
-                                      max_events=model_file.metadata["data"]["max_events"]).build_split(
-        seed=evaluation["seed"], n_samples=SAMPLE_COUNT, which="test")
-    raw = training["split_input_events"](split, model_file.network.input_shape)
-    return {"model_file": model_file, "raw": raw, "test_outputs": test_outputs}
-
-
-def trained_layer_model(training: dict, model_file, version: str, layer_name: str, params: ParamSet,
-                        mem_dir: Path) -> tuple:
-    """訓練端的一層 conv:確認幾何、量化參數跟參數組相同,sources_1/mem 匯出的三個檔跟 model.npz 相同。
-    回傳 (層的位置, 訓練端的層, LayerModel)。"""
-    layer_index = [layer.name for layer in model_file.network.layers].index(layer_name)
-    layer = model_file.network.layers[layer_index]
-    layer_params = model_file.params[layer_index]
-    if (layer.ic, layer.h_in, layer.w_in, layer.oc, layer.k, layer.s, layer.p) != (
-            params.in_channels, params.in_rows, params.in_cols, params.out_channels, params.kernel_size,
+def trained_layer_model(model, version: str, layer_name: str, params: ParamSet, mem_dir: Path) -> tuple:
+    """訓練端的一層 conv:確認幾何、量化參數跟參數組相同,sources_1/mem 匯出的三個檔跟量化模型檔相同。
+    model 是 salt 的 SavedQuantModel。回傳 (層的位置, salt 的層, LayerModel)。"""
+    layer_index = list(model.network.names).index(layer_name)
+    layer = model.network.layers[layer_index]
+    quant = model.params[layer_name]
+    config = layer.config
+    if (layer.input_shape, config.channels, config.kernel, config.stride, config.padding) != (
+            (params.in_channels, params.in_rows, params.in_cols), params.out_channels, params.kernel_size,
             params.stride, params.padding):
         raise RuntimeError(f"{version} {layer_name} 的幾何跟參數組不同")
-    if (layer_params.i_V, layer_params.f_V, layer_params.f_a) != (
+    spec = quant.spec
+    if (quant.register_bits - spec.f_V, spec.f_V, spec.f_a) != (
             params.membrane_int_width, params.membrane_frac_width, params.decay_frac_width):
         raise RuntimeError(f"{version} {layer_name} 的 i_V、f_V、f_a 跟參數組不同")
-    if layer_params.overflow_mode.value != ("saturate" if params.saturate_enabled else "wrap"):
+    if spec.overflow_mode != ("saturate" if params.saturate_enabled else "wrap"):
         raise RuntimeError(f"{version} {layer_name} 的溢位處理跟參數組不同")
-    if layer_params.round_mode.value != ("round" if params.round_enabled else "truncate"):
+    if spec.round_mode != ("round" if params.round_enabled else "truncate"):
         raise RuntimeError(f"{version} {layer_name} 的捨入規則跟參數組不同")
-    q = np.asarray(layer_params.q)
-    decay_table = np.asarray(layer_params.decay_table_int)
+    if spec.weight_bits != TRAINED_WEIGHT_WIDTH or spec.granularity != "per_channel":
+        raise RuntimeError(f"{version} {layer_name} 的權重位元數或粒度跟參數組不同:{spec.weight_bits}、"
+                           f"{spec.granularity}")
+    decay_table = np.asarray(quant.decay_table)
     if decay_table.shape[0] != params.decay_table_depth:
         raise RuntimeError(f"{version} {layer_name} 的衰減表深度跟參數組不同")
-    thresholds = training["channel_thresholds"](np.asarray(layer_params.v_th_int), layer.oc)
-    export = training["fpga_export"]
+    q = np.asarray(quant.weight_codes).reshape(params.out_channels, params.in_channels, params.kernel_size,
+                                               params.kernel_size)
+    thresholds = np.asarray(quant.v_th)
     check_mem_file(mem_dir / version / f"{layer_name}_weight.mem",
-                   export.conv_weight_lines(q, TRAINED_WEIGHT_WIDTH))
-    check_mem_file(mem_dir / version / f"{layer_name}_threshold.mem",
-                   export.threshold_lines(thresholds, params.membrane_width))
-    check_mem_file(mem_dir / version / f"{layer_name}_decay.mem",
-                   export.decay_lines(decay_table, params.decay_frac_width))
-    return layer_index, layer, LayerModel(training, params, q, thresholds, decay_table)
+                   conv_weight_lines(quant.weight_codes, params.in_channels, params.kernel_size,
+                                     TRAINED_WEIGHT_WIDTH))
+    check_mem_file(mem_dir / version / f"{layer_name}_threshold.mem", threshold_lines(thresholds, params.membrane_width))
+    check_mem_file(mem_dir / version / f"{layer_name}_decay.mem", decay_lines(decay_table, params.decay_frac_width))
+    return layer_index, layer, LayerModel(params, q, thresholds, decay_table)
 
 
-def check_spike_count(version: str, layer_name: str, sample_index: int, layer_index: int, spike_count: int,
-                      test_outputs: dict) -> None:
-    """這一層這筆樣本的 spike 數跟 eval/test_outputs.npz 比(那一筆沒被截斷時)。"""
-    if test_outputs["truncated"][sample_index, layer_index]:
-        return
-    if spike_count != test_outputs["spike_count"][sample_index, layer_index]:
-        raise RuntimeError(f"{version} {layer_name} 第 {sample_index} 筆 spike 數 {spike_count},"
-                           f"test_outputs.npz 是 {test_outputs['spike_count'][sample_index, layer_index]}")
+def load_trained_version(training_repo: Path, version: str) -> dict:
+    """一個量化資料夾:salt 的量化模型、跑它的 SaltRunner、test 抽出來的 SAMPLE_COUNT 筆輸入事件。
+    FC、整個網路的答案腳本也用這個函式。"""
+    model = load_quant_model_of(training_repo, version)
+    samples = salt_runner.load_test_events(SAMPLE_COUNT, TEST_SEED, MAX_EVENTS)
+    return {"model": model, "runner": salt_runner.SaltRunner(model.network, model.params), "samples": samples}
 
 
-def build_trained_references(training: dict, training_repo: Path, mem_dir: Path, out_dir: Path,
-                             net_out_dir: Path) -> None:
-    """訓練端 conv1、conv2 兩版:輸入取 test 評估取樣的前 SAMPLE_COUNT 筆,conv2 的輸入是訓練端 conv1 的輸出。"""
+def run_trained_sample(trained: dict, raw_events: np.ndarray, *, trace: bool) -> dict:
+    """一筆樣本((n, 4) 的 (x, y, c, t))用 salt 跑過整個網路,回傳 {層名: 這一層的輸出}。"""
+    network = trained["model"].network
+    return trained["runner"].run(raw_events[:, 3], salt_runner.flatten_sources(raw_events, network.input_shape),
+                                 trace=trace, length=MAX_EVENTS)
+
+
+def build_trained_references(training_repo: Path, mem_dir: Path, out_dir: Path, net_out_dir: Path) -> None:
+    """訓練端 conv1、conv2 兩版:輸入取 test 抽出來的前 SAMPLE_COUNT 筆,conv2 的輸入是 salt 算出的 conv1 的輸出。"""
     for version in (WRAP_VERSION, SATURATE_VERSION):
-        trained = load_trained_version(training, training_repo, version)
-        model_file, raw, test_outputs = trained["model_file"], trained["raw"], trained["test_outputs"]
+        trained = load_trained_version(training_repo, version)
+        model, samples = trained["model"], trained["samples"]
 
         version_sets = [(layer_name, params) for v, layer_name, params in TRAINED_SETS if v == version]
-        layer_models = {layer_name: trained_layer_model(training, model_file, version, layer_name, params, mem_dir)
+        layer_models = {layer_name: trained_layer_model(model, version, layer_name, params, mem_dir)
                         for layer_name, params in version_sets}
 
         if [layer_name for layer_name, _ in version_sets] != ["conv1", "conv2"]:
@@ -516,23 +471,21 @@ def build_trained_references(training: dict, training_repo: Path, mem_dir: Path,
         all_lines = {layer_name: [] for layer_name, _ in version_sets}
         all_fire_counts = {layer_name: [] for layer_name, _ in version_sets}
         net_lines = []
-        for sample_index in range(SAMPLE_COUNT):
-            sample_raw = training["take_input_events"](raw, sample_index)
-            stream = model_file.network.input_stream(sample_raw)
+        for raw_events in samples:
+            layers = run_trained_sample(trained, raw_events, trace=False)
+            in_times, in_sources = raw_events[:, 3], salt_runner.flatten_sources(raw_events, model.network.input_shape)
             layer_results = {}
             for layer_name, params in version_sets:
-                layer_index, layer, model = layer_models[layer_name]
-                events = stream_events(stream, params.in_rows, params.in_cols)
+                _, _, layer_model = layer_models[layer_name]
+                events = stream_events(in_times, in_sources, params.in_rows, params.in_cols)
                 check_time_width(params, events)
-                output = model.official_forward(stream, layer.max_queue_len, layer.max_out_spikes)
-                loop_result = model.run_events(events)
-                check_against_official(model, events, loop_result, output)
-                check_spike_count(version, layer_name, sample_index, layer_index, len(loop_result["outputs"]),
-                                  test_outputs)
+                official = layers[layer_name]
+                loop_result = layer_model.run_events(events)
+                check_against_official(layer_model, events, loop_result, official)
                 all_lines[layer_name] += sample_lines(params, events, loop_result)
                 all_fire_counts[layer_name].append(loop_result["fire_counts"])
                 layer_results[layer_name] = (params, events, loop_result)
-                stream = output.stream
+                in_times, in_sources = official["out_times"], official["out_sources"]
             net_lines += net_sample_lines(layer_results)
 
         for layer_name, params in version_sets:
@@ -588,22 +541,19 @@ def synthetic_parameters(rng: np.random.Generator, params: ParamSet) -> tuple[np
     return q, thresholds, decay_table
 
 
-def build_synthetic_references(training: dict, out_dir: Path) -> None:
+def build_synthetic_references(out_dir: Path) -> None:
     rng = np.random.default_rng(SEED)
-    export = training["fpga_export"]
     for params, sample_count, event_count in SYNTHETIC_SETS:
         if params.out_rows < 1 or params.out_cols < 1:
             raise RuntimeError(f"{params.stem} 幾何退化")
         q, thresholds, decay_table = synthetic_parameters(rng, params)
-        export.write_mem(out_dir / f"{params.stem}_weight.mem", export.conv_weight_lines(q, params.weight_width))
-        export.write_mem(out_dir / f"{params.stem}_threshold.mem",
-                         export.threshold_lines(thresholds, params.membrane_width))
-        export.write_mem(out_dir / f"{params.stem}_decay.mem",
-                         export.decay_lines(decay_table, params.decay_frac_width))
-        model = LayerModel(training, params, q, thresholds, decay_table)
-        network = training["Network"](input_shape=(params.in_channels, params.in_rows, params.in_cols),
-                                      layers=(model.layer(event_count + 1, event_count * params.out_channels
-                                                          * params.bank_count ** 2),))
+        write_mem(out_dir / f"{params.stem}_weight.mem",
+                  conv_weight_lines(q.reshape(params.out_channels, -1), params.in_channels, params.kernel_size,
+                                    params.weight_width))
+        write_mem(out_dir / f"{params.stem}_threshold.mem", threshold_lines(thresholds, params.membrane_width))
+        write_mem(out_dir / f"{params.stem}_decay.mem", decay_lines(decay_table, params.decay_frac_width))
+        model = LayerModel(params, q, thresholds, decay_table)
+        sim = model.single_layer_runner()
 
         lines = []
         fire_counts = []
@@ -612,12 +562,9 @@ def build_synthetic_references(training: dict, out_dir: Path) -> None:
             check_time_width(params, events)
             source_idx = np.ravel_multi_index((events[:, 2], events[:, 1], events[:, 0]),
                                               (params.in_channels, params.in_rows, params.in_cols))
-            raw = training["InputEvents"].checked(events[:, 3], source_idx, event_count)
-            stream = network.input_stream(raw)
-            output = model.official_forward(stream, event_count + 1,
-                                            event_count * params.out_channels * params.bank_count ** 2)
+            official = sim.run(events[:, 3], source_idx, trace=False, length=event_count)["conv"]
             loop_result = model.run_events(events)
-            check_against_official(model, events, loop_result, output)
+            check_against_official(model, events, loop_result, official)
             lines += sample_lines(params, events, loop_result)
             fire_counts.append(loop_result["fire_counts"])
         lines = [coverage_line(params, fire_counts)] + lines + [f"end {sample_count}"]
@@ -631,49 +578,19 @@ def write_reference(path: Path, lines: list[str], fire_counts: list[np.ndarray])
           f"fire {int(all_counts.sum())} 個, 同一個 (事件, o_c) 最多 {int(all_counts.max())} 個")
 
 
-def load_training(training_repo: Path) -> dict:
-    # 運算量不大,固定用 CPU,不去佔 GPU 記憶體(GPU 可能正在跑訓練)
-    import jax
-    import yaml
-    jax.config.update("jax_platforms", "cpu")
-    import jax.numpy as jnp
-
-    sys.path.insert(0, str(training_repo.resolve()))
-    import salt_core.fpga_export as fpga_export
-    from data.src.nmnist import NMNISTDataset
-    from example.paths import DATASET_ROOT
-    from example.utils import split_input_events, take_input_events
-    from salt_core.connectivity.conv import _axis_candidates
-    from salt_core.io import load_quantized
-    from salt_core.layers.conv import ConvLayer
-    from salt_core.network import InputEvents, Network
-    from salt_core.quant.backend import QuantBackend
-    from salt_core.quant.codes import apply_decay_table_int
-    from salt_core.quant.params import QuantizedLayerParams
-    from salt_core.quant.scan import process_event
-
-    return {"jax": jax, "jnp": jnp, "yaml": yaml, "fpga_export": fpga_export,
-            "channel_thresholds": fpga_export.channel_thresholds,
-            "NMNISTDataset": NMNISTDataset, "DATASET_ROOT": DATASET_ROOT, "split_input_events": split_input_events,
-            "take_input_events": take_input_events, "_axis_candidates": _axis_candidates,
-            "load_quantized": load_quantized, "ConvLayer": ConvLayer, "InputEvents": InputEvents, "Network": Network,
-            "QuantBackend": QuantBackend, "apply_decay_table_int": apply_decay_table_int,
-            "QuantizedLayerParams": QuantizedLayerParams, "process_event": process_event}
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--training-repo", required=True, type=Path, help="Spiking-Affine-Lazy-Training 的根目錄")
-    parser.add_argument("--mem-dir", required=True, type=Path, help="SaltNET.srcs/sources_1/mem,訓練端匯出的資料檔")
+    parser.add_argument("--training-repo", required=True, type=Path, help="訓練端(Spiking-Affine-Lazy-Training)的根目錄")
+    parser.add_argument("--mem-dir", required=True, type=Path, help="SaltNET.srcs/sources_1/mem,匯出的資料檔")
     parser.add_argument("--out-dir", required=True, type=Path, help="單層參考答案輸出目錄")
     parser.add_argument("--net-out-dir", required=True, type=Path, help="兩層串接參考答案輸出目錄")
     args = parser.parse_args()
 
-    training = load_training(args.training_repo)
+    salt_runner.setup_salt(args.training_repo)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     args.net_out_dir.mkdir(parents=True, exist_ok=True)
-    build_trained_references(training, args.training_repo, args.mem_dir, args.out_dir, args.net_out_dir)
-    build_synthetic_references(training, args.out_dir)
+    build_trained_references(args.training_repo, args.mem_dir, args.out_dir, args.net_out_dir)
+    build_synthetic_references(args.out_dir)
 
 
 if __name__ == "__main__":
