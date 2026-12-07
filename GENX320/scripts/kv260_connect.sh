@@ -4,7 +4,7 @@
 #   2. $env:DISPLAY = "localhost:0.0"
 #   3. ssh -Y kv260
 #
-# 用法: bash scripts/kv260_connect.sh
+# 用法: bash GENX320/scripts/kv260_connect.sh
 #
 # 前提(見 docs/GENX320/Reference/KV260/kv260_operation_notes/network_ssh_access.md):
 #   - VcXsrv 已裝在 D:\VcXsrv

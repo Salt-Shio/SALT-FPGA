@@ -22,11 +22,10 @@
 
 | 目錄 | 內容 |
 |---|---|
-| `GENX320/` | 事件解碼 PL（`EvtDecoder`）、`ip_repo`、kernel driver、使用者端工具、device tree overlay |
+| `GENX320/` | 事件解碼 PL（`EvtDecoder`）、`ip_repo`、kernel driver、板上工具（`tools/`）、PC 端的 KV260 連線與事件資料視覺化、統計腳本（`scripts/`）、device tree overlay |
 | `SaltNET/` | CSNN 各層事件驅動 RTL 的 Vivado 專案與 testbench(`lib/` 通用模組、`conv/`、`fc/`、`net/` 多層串接) |
 | `docs/GENX320/` | `ps_host_if` 替換與 PL→PS 傳輸的待辦與查證筆記 |
 | `docs/SNN/` | CSNN 在 PL 端運算的設計推導與待辦 |
-| `scripts/` | KV260 連線、事件資料視覺化與統計腳本 |
 
 文件入口：
 
