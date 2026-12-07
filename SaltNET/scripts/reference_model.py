@@ -41,3 +41,46 @@ def spike_order(neurons) -> list[int]:
     規格:SaltFC管線.md 第 2 節。不同事件的 spike 照事件先後排,這個函式只管同一筆事件內。
     """
     return sorted(neurons)
+
+
+def decay_lookup(delta_time: np.ndarray, decay_table: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Δt 查衰減表,回傳 (衰減碼 A, 是不是同一毫秒)。
+
+    規格:模型運作/整數.md 第 3 節 ①。表的第 Δt-1 格是 A[Δt]:Δt 超過表深度時 A = 0,Δt = 0 不衰減
+    (是不是同一毫秒由第二個回傳值告訴後面,A 在 Δt = 0 時沒有意義)。
+    delta_time: 整數陣列,要 >= 0。
+    """
+    delta_time = np.asarray(delta_time, dtype=np.int64)
+    table = np.asarray(decay_table, dtype=np.int64)
+    code = np.where(delta_time > len(table), 0, table[np.clip(delta_time - 1, 0, len(table) - 1)])
+    return code, delta_time == 0
+
+
+def neuron_update(weight_code: np.ndarray, membrane: np.ndarray, decay_code: np.ndarray, is_same_time: np.ndarray,
+                  threshold: np.ndarray | None, *, f_a: int, f_V: int, membrane_width: int, round_mode: str,
+                  overflow_mode: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """一筆事件的整數更新,回傳 (fitted, spike, new_membrane)。
+
+    規格:模型運作/整數.md 第 3 節 ②~④:
+        D = r(A * V̂),同一毫秒時 D = V̂,r 是 (x + c) >> f_a,round 的 c = 2^(f_a-1)、truncate 的 c = 0
+        U = D + 權重碼 * 2^f_V
+        V̂' = 把 U 寫回 membrane_width 位元有號暫存器:wrap 取低位元(超出時翻號)、saturate 夾在上下限
+        spike = V̂' >= 門檻(比的是溢位處理之後的值),fire 時 new_membrane = 0,否則 V̂'
+    threshold 是 None 時不 fire,new_membrane = V̂'。fitted 就是 V̂'。
+    輸入都是整數陣列(同形狀),round_mode 是 "round" 或 "truncate",overflow_mode 是 "wrap" 或 "saturate"。
+    """
+    weight_code = np.asarray(weight_code, dtype=np.int64)
+    membrane = np.asarray(membrane, dtype=np.int64)
+    correction = (1 << (f_a - 1)) if round_mode == "round" else 0
+    decayed = np.where(is_same_time, membrane, (np.asarray(decay_code, dtype=np.int64) * membrane + correction) >> f_a)
+    unfitted = decayed + weight_code * (1 << f_V)
+    half = 1 << (membrane_width - 1)
+    if overflow_mode == "saturate":
+        fitted = np.clip(unfitted, -half, half - 1)
+    else:
+        low_bits = unfitted & ((1 << membrane_width) - 1)
+        fitted = np.where(low_bits >= half, low_bits - (1 << membrane_width), low_bits)
+    if threshold is None:
+        return fitted, np.zeros_like(fitted), fitted
+    spike = (fitted >= np.asarray(threshold, dtype=np.int64)).astype(np.int64)
+    return fitted, spike, np.where(spike == 1, 0, fitted)

@@ -1,19 +1,19 @@
 """產生 tb_neuron_update.sv 用的參考答案,人工參數組另外產生衰減表檔。
 
 tb_neuron_update 測的是 DecayLookup(①)接 NeuronUpdate(②③④)。
-答案用訓練端逐事件整數更新的函式算(模型運作/整數.md 第 3 節 ①~④ 的同一條算式):
-    salt_core.quant.codes.apply_decay_table_int:Δt 查衰減表,Δt=0 不衰減、Δt 超過表深度 A=0
-    salt_core.quant.scan.process_event:D = r(A·V̂)、U = D + (q << f_V)、fit_w、比門檻、fire 歸零
+答案用 reference_model 的函式算(模型運作/整數.md 第 3 節 ①~④ 的算式):
+    reference_model.decay_lookup:Δt 查衰減表,Δt=0 不衰減、Δt 超過表深度 A=0
+    reference_model.neuron_update:D = r(A·V̂)、U = D + (q << f_V)、fit_w、比門檻、fire 歸零
 Δt 只取 event_time >= last_time(時間戳記繞回還沒定,不測)。
 
 參數組分兩種:
-- 訓練端的 conv 層:繞回版、飽和版各兩層,(b, i_V, f_V, f_a, 衰減表) 從量化資料夾的 model.npz 讀,
-  衰減表檔用 SaltNET.srcs/sources_1/mem/<量化資料夾>/<層名>_decay.mem(訓練端 tools/export_fpga.py 匯出的),
-  這裡不產生,但會確認它的內容跟 model.npz 相同。門檻除了隨機值,也用這層實際的逐 channel 門檻。
+- 訓練端的 conv 層:繞回版、飽和版各兩層,(i_V, f_V, f_a, 衰減表) 從量化資料夾的量化模型檔讀,
+  衰減表檔用 SaltNET.srcs/sources_1/mem/<量化資料夾>/<層名>_decay.mem(export_mem.py 匯出的),
+  這裡不產生,但會確認它的內容跟量化模型檔相同。門檻除了隨機值,也用這層實際的逐 channel 門檻。
   FC 輸出層 out 的 w(繞回 14、飽和 11)跟 conv2 相同,不另外列。
 - 人工參數組:隨機衰減表,第一格固定成 2^f_a - 1,深度至少 3 時第二格固定成 0;
   最後一格(Δt = Δt_max)不是 0,跟超過表深度的 A=0 才分得出來;
-  用訓練端 salt_core.fpga_export.decay_lines 寫成衰減表檔,跟答案放在同一個目錄。
+  用 fpga_export.decay_lines 寫成衰減表檔,跟答案放在同一個目錄。
 每一組參數都跑 ROUND × SATURATE 四種組合,衰減表檔四種共用。
 
 向量分三種:
@@ -27,7 +27,7 @@ V̂' 是溢位處理之後、比門檻之前的值,用 process_event 不給門�
 答案檔一行一個向量,欄位以空白分隔,全部十進位,有號數直接寫負號:
     vector <weight_code> <membrane> <last_time> <event_time> <threshold> <spike> <new_membrane> <fitted>
     spike、new_membrane 是 SPIKE_OUTPUT = 1 的答案;fitted 是 V̂',SPIKE_OUTPUT = 0 時 new_membrane 要等於它、spike 要是 0
-    (訓練端不 fire 的層也是 process_event 不給門檻,V̂' 直接寫回)。
+    (不 fire 的層不給門檻,V̂' 直接寫回)。
 最後一行:
     end <vector_count>
 
@@ -44,7 +44,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # scripts/:quant_versions.py
-from quant_versions import QUANT_RUN_DIR, SATURATE_VERSION, WRAP_VERSION  # noqa: E402
+from fpga_export import decay_lines  # noqa: E402
+from quant_versions import SATURATE_VERSION, WRAP_VERSION, load_quant_model_of  # noqa: E402
+from reference_model import decay_lookup, neuron_update  # noqa: E402
 
 # (量化資料夾, 層名):衰減表檔在 SaltNET.srcs/sources_1/mem/<量化資料夾>/<層名>_decay.mem;量化資料夾換權重改 quant_versions.txt
 TRAINED_LAYERS = [
@@ -90,33 +92,32 @@ def signed_range(width: int) -> tuple[int, int]:
 
 
 class NeuronModel:
-    """一組量化參數加上捨入、溢位模式,用訓練端的函式算一批向量。"""
+    """一組量化參數加上捨入、溢位模式,用 reference_model 算一批向量。"""
 
-    def __init__(self, training_fns: dict, decay_table: np.ndarray, membrane_int_width: int,
-                 membrane_frac_width: int, decay_frac_width: int, round_mode: str, overflow_mode: str):
-        self.fns = training_fns
-        self.decay_table = np.asarray(decay_table, dtype=np.int32)
-        self.kwargs = dict(f_a=decay_frac_width, f_V=membrane_frac_width, i_V=membrane_int_width,
+    def __init__(self, decay_table: np.ndarray, membrane_int_width: int, membrane_frac_width: int,
+                 decay_frac_width: int, round_mode: str, overflow_mode: str):
+        self.decay_table = np.asarray(decay_table, dtype=np.int64)
+        self.kwargs = dict(f_a=decay_frac_width, f_V=membrane_frac_width,
+                           membrane_width=membrane_int_width + membrane_frac_width,
                            round_mode=round_mode, overflow_mode=overflow_mode)
 
     def _decay(self, last_time: np.ndarray, event_time: np.ndarray):
-        delta_time = (event_time - last_time).astype(np.float32)
+        delta_time = event_time - last_time
         if np.any(delta_time < 0):
             raise RuntimeError("Δt 有負值,event_time 要 >= last_time")
-        return self.fns["apply_decay_table_int"](delta_time, self.decay_table)
+        return decay_lookup(delta_time, self.decay_table)
 
     def fitted(self, weight_code, membrane, last_time, event_time) -> np.ndarray:
         """溢位處理之後、比門檻之前的 V̂'。"""
         decay_code, is_same_time = self._decay(last_time, event_time)
-        result = self.fns["process_event"](membrane, decay_code, is_same_time, weight_code, None, **self.kwargs)
-        return np.asarray(result.v_final)
+        return neuron_update(weight_code, membrane, decay_code, is_same_time, None, **self.kwargs)[0]
 
     def update(self, weight_code, membrane, last_time, event_time, threshold) -> tuple[np.ndarray, np.ndarray]:
         """(spike, new_membrane)。"""
         decay_code, is_same_time = self._decay(last_time, event_time)
-        result = self.fns["process_event"](membrane, decay_code, is_same_time, weight_code, threshold,
-                                           **self.kwargs)
-        return np.asarray(result.is_spiked).astype(np.int64), np.asarray(result.v_final)
+        _, spike, new_membrane = neuron_update(weight_code, membrane, decay_code, is_same_time, threshold,
+                                               **self.kwargs)
+        return spike, new_membrane
 
 
 def random_last_times(rng: np.random.Generator, delta_time: np.ndarray, time_width: int) -> np.ndarray:
@@ -242,14 +243,14 @@ def synthetic_decay_table(rng: np.random.Generator, decay_frac_width: int, decay
     return table
 
 
-def write_mode_references(out_dir: Path, base: str, training_fns: dict, decay_table: np.ndarray,
+def write_mode_references(out_dir: Path, base: str, decay_table: np.ndarray,
                           weight_width: int, membrane_int_width: int, membrane_frac_width: int,
                           decay_frac_width: int, decay_table_depth: int, time_width: int, vector_kind: str,
                           channel_thresholds: np.ndarray | None, rng: np.random.Generator) -> None:
     """一組參數的 ROUND × SATURATE 四個答案檔。"""
     membrane_width = membrane_int_width + membrane_frac_width
     for round_enabled, saturate_enabled in itertools.product((0, 1), (0, 1)):
-        model = NeuronModel(training_fns, decay_table, membrane_int_width, membrane_frac_width, decay_frac_width,
+        model = NeuronModel(decay_table, membrane_int_width, membrane_frac_width, decay_frac_width,
                             round_mode="round" if round_enabled else "truncate",
                             overflow_mode="saturate" if saturate_enabled else "wrap")
         if vector_kind == EXHAUSTIVE:
@@ -271,7 +272,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--training-repo", required=True, type=Path,
-                        help="Spiking-Affine-Lazy-Training 的根目錄")
+                        help="訓練端(Spiking-Affine-Lazy-Training)的根目錄")
     parser.add_argument("--out-dir", required=True, type=Path, help="參考答案輸出目錄")
     args = parser.parse_args()
 
@@ -281,11 +282,6 @@ def main() -> None:
 
     training_repo = args.training_repo.resolve()
     sys.path.insert(0, str(training_repo))
-    from salt_core.fpga_export import channel_thresholds, decay_lines
-    from salt_core.io import load_quantized
-    from salt_core.quant.codes import apply_decay_table_int
-    from salt_core.quant.scan import process_event
-    training_fns = {"apply_decay_table_int": apply_decay_table_int, "process_event": process_event}
 
     mem_dir = Path(__file__).resolve().parents[2] / "SaltNET.srcs" / "sources_1" / "mem"
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -293,21 +289,20 @@ def main() -> None:
     bases = []
 
     for version, layer_name in TRAINED_LAYERS:
-        model = load_quantized(training_repo / QUANT_RUN_DIR / version / "model.npz")
-        layer_index = [layer.name for layer in model.network.layers].index(layer_name)
-        layer = model.network.layers[layer_index]
-        params = model.params[layer_index]
-        decay_table = np.asarray(params.decay_table_int)
+        params = load_quant_model_of(training_repo, version).params[layer_name]
+        decay_table = params.decay_table
         exported = read_decay_mem(mem_dir / version / f"{layer_name}_decay.mem")
         if not np.array_equal(exported, decay_table):
-            raise RuntimeError(f"{version}/{layer_name}_decay.mem 跟 model.npz 的衰減表不同")
-        thresholds = np.asarray(channel_thresholds(np.asarray(params.v_th_int), layer.oc))
-        base = stem(TRAINED_WEIGHT_WIDTH, params.i_V, params.f_V, params.f_a, len(decay_table), TRAINED_TIME_WIDTH)
+            raise RuntimeError(f"{version}/{layer_name}_decay.mem 跟量化模型檔的衰減表不同")
+        thresholds = params.v_th
+        f_V, f_a = params.spec.f_V, params.spec.f_a
+        i_V = params.register_bits - f_V
+        base = stem(TRAINED_WEIGHT_WIDTH, i_V, f_V, f_a, len(decay_table), TRAINED_TIME_WIDTH)
         bases.append(base)
-        print(f"{version} {layer_name}: i_V={params.i_V} f_V={params.f_V} f_a={params.f_a} "
+        print(f"{version} {layer_name}: i_V={i_V} f_V={f_V} f_a={f_a} "
               f"Δt_max={len(decay_table)} 門檻={thresholds.tolist()}")
-        write_mode_references(args.out_dir, base, training_fns, decay_table, TRAINED_WEIGHT_WIDTH, params.i_V,
-                              params.f_V, params.f_a, len(decay_table), TRAINED_TIME_WIDTH, RANDOM, thresholds, rng)
+        write_mode_references(args.out_dir, base, decay_table, TRAINED_WEIGHT_WIDTH, i_V,
+                              f_V, f_a, len(decay_table), TRAINED_TIME_WIDTH, RANDOM, thresholds, rng)
 
     for (weight_width, membrane_int_width, membrane_frac_width, decay_frac_width, decay_table_depth, time_width,
          vector_kind) in SYNTHETIC_SETS:
@@ -316,7 +311,7 @@ def main() -> None:
         bases.append(base)
         decay_table = synthetic_decay_table(rng, decay_frac_width, decay_table_depth)
         write_lines(args.out_dir / f"{base}_decay.mem", decay_lines(decay_table, decay_frac_width))
-        write_mode_references(args.out_dir, base, training_fns, decay_table, weight_width, membrane_int_width,
+        write_mode_references(args.out_dir, base, decay_table, weight_width, membrane_int_width,
                               membrane_frac_width, decay_frac_width, decay_table_depth, time_width, vector_kind,
                               None, rng)
 
