@@ -22,3 +22,22 @@ def axis_candidates(coords: np.ndarray, kernel_size: int, stride: int, padding: 
     valid = (out <= last[:, None]) & (out >= 0) & (out < out_size)
     tap = coords[:, None] - out * stride + padding
     return out, valid, tap
+
+
+def unravel_conv_source(sources: np.ndarray, rows: int, cols: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """攤平的來源編號 c*H*W + y*W + x -> (x, y, c)。
+
+    規格:輸入形狀照列優先攤平(訓練端 系統架構 第 3 項)。rows 是 H,cols 是 W。
+    sources: 任意形狀的整數陣列。回傳 (x, y, c),形狀同 sources。
+    """
+    sources = np.asarray(sources, dtype=np.int64)
+    plane = rows * cols
+    return sources % cols, sources % plane // cols, sources // plane
+
+
+def spike_order(neurons) -> list[int]:
+    """同一筆輸入事件讓這幾顆神經元 fire,送出的順序:照神經元編號由小到大。
+
+    規格:SaltFC管線.md 第 2 節。不同事件的 spike 照事件先後排,這個函式只管同一筆事件內。
+    """
+    return sorted(neurons)

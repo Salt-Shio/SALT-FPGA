@@ -4,7 +4,7 @@
 """
 import numpy as np
 
-from reference_model import axis_candidates
+from reference_model import axis_candidates, spike_order, unravel_conv_source
 
 
 def _valid_pairs(coord, kernel_size, stride, padding, out_size):
@@ -44,3 +44,20 @@ def test_axis_candidates_stride_larger_than_kernel_has_gaps():
 def test_axis_candidates_shape_is_events_by_candidate_count():
     out, valid, tap = axis_candidates(np.arange(7), 5, 2, 2, 3, 4)
     assert out.shape == valid.shape == tap.shape == (7, 3)
+
+
+def test_unravel_conv_source_row_major():
+    # C=2、H=3、W=4:編號 = c*12 + y*4 + x。23 = 1*12 + 2*4 + 3
+    x, y, c = unravel_conv_source(np.array([0, 23, 5]), 3, 4)
+    assert (x.tolist(), y.tolist(), c.tolist()) == ([0, 3, 1], [0, 2, 1], [0, 1, 0])
+
+
+def test_unravel_conv_source_keeps_shape():
+    x, y, c = unravel_conv_source(np.zeros((2, 3), dtype=np.int64), 3, 4)
+    assert x.shape == y.shape == c.shape == (2, 3)
+
+
+def test_spike_order_ascending_neuron_index():
+    # 第 3 筆事件讓 12、5 fire,送出順序 5、12
+    assert spike_order([12, 5]) == [5, 12]
+    assert spike_order([]) == []

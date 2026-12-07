@@ -1,12 +1,11 @@
 """產生 tb_spike_select.sv 用的參考答案。
 
-候選照訓練端 salt_core.connectivity.conv._axis_candidates(gen_candidate_grid_ref.py 的 axis_candidate_lists)
+候選照 reference_model.axis_candidates(gen_candidate_grid_ref.py 的 axis_candidate_lists)
 算每個事件座標 (in_y, in_x) 每個 bank 的候選 (o_y, o_x),bank 是 (o_y mod M, o_x mod M)。
-合法 bank 的子集合當 pending,送出順序用訓練端 salt_core.stream.extract_output_events_conv 算:它是 conv 層
-forward 把這一層的 spike 排成下一層事件流的函式,同一筆事件讓幾顆神經元同時 fire 時,照神經元編號由小到大。
-每個 case 當成一筆輸入事件,只開 1 個 o_c,pending 的候選設成 fire;排出來的神經元編號用
-salt_core.connectivity.conv.unravel_conv_source(下一層把編號拆回座標的函式)換回 (o_y, o_x),再換回 bank。
-case 很多(一組參數最多 5 萬多個),每 ORDER_BATCH_CASES 個 case 當成同一批的不同輸入事件,一次呼叫。
+合法 bank 的子集合當 pending,送出順序用 reference_model.spike_order:同一筆事件讓幾顆神經元同時 fire 時,
+照神經元編號由小到大(SaltFC管線.md 第 2 節)。
+每個 case 當成一筆輸入事件,只開 1 個 o_c,pending 的候選設成 fire,神經元編號是 o_y * OUT_COLS + o_x,
+排出來的編號換回 (o_y, o_x),再換回 bank。
 
 pending 怎麼取:
   - ConvSpikeSelect 的行為只由 (top_row_bank, left_col_bank, 合法 bank 的位置) 決定,同一種組合第一次出現時,
@@ -29,7 +28,6 @@ top_row_bank、left_col_bank 是窗(這一拍的 M x M 候選)最上面那列的
 
 用法(WSL,conda 環境 jax,在 scripts/conv 目錄執行,要 import 同目錄的 gen_candidate_grid_ref.py、gen_candidate_axis_ref.py):
     python gen_spike_select_ref.py \
-        --training-repo /mnt/d/Project/Spiking-Affine-Lazy-Training \
         --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/conv/ref
 """
 import argparse
@@ -41,6 +39,8 @@ import numpy as np
 
 from gen_candidate_axis_ref import axis_min_bank, check_min_bank_order
 from gen_candidate_grid_ref import axis_candidate_lists
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # scripts/:reference_model.py
+from reference_model import spike_order  # noqa: E402
 
 # (KERNEL_SIZE, STRIDE, PADDING, OUT_ROWS, OUT_COLS, Y_WIDTH, X_WIDTH),跟 run_tb_spike_select.tcl 的清單一致
 PARAM_SETS = [
@@ -59,7 +59,6 @@ EXHAUSTIVE_BANKS = 9      # 合法 bank 數不超過這個就窮舉子集合(2^9
 SAMPLED_SUBSETS = 512     # 超過時第一次出現抽幾個
 REPEAT_SUBSETS = 8        # 同一種組合再出現時抽幾個
 GARBAGE_ZERO_PROB = 0.5   # 不合法 bank 的座標填 0 的機率
-ORDER_BATCH_CASES = 256   # 訓練端排順序時,一次呼叫放幾個 case
 
 
 def ref_file_name(kernel_size: int, stride: int, padding: int, out_rows: int, out_cols: int,
@@ -92,66 +91,29 @@ def pick_subsets(valid_banks: list[int], first_occurrence: bool,
     return random_subsets(valid_banks, SAMPLED_SUBSETS, rng) + [(), full] + singles
 
 
-def training_orders(extract_output_events_conv, unravel_conv_source, fired_per_case: list[list[tuple[int, int]]],
-                    out_rows: int, out_cols: int) -> list[list[tuple[int, int]]]:
-    """每個 case fire 的 (o_y, o_x) -> 訓練端排出來的送出順序 (o_y, o_x)。
+def send_orders(fired_per_case: list[list[tuple[int, int]]], out_cols: int) -> list[list[tuple[int, int]]]:
+    """每個 case fire 的 (o_y, o_x) -> 送出順序 (o_y, o_x)。
 
-    只開 1 個 o_c,訓練端 conv 神經元(也是 spike_mask 的第一維)的編號就是空間位置 o_y * OUT_COLS + o_x。
-    每批 ORDER_BATCH_CASES 個 case,第 j 個 case 是第 j 筆輸入事件(時間 j,佇列第 j 欄就是全域事件 j)。
+    只開 1 個 o_c,神經元編號是空間位置 o_y * OUT_COLS + o_x,同一筆事件內照編號由小到大送出。
     """
-    import jax.numpy as jnp
-
-    spatial_count = out_rows * out_cols
-    orders = []
-    for batch_start in range(0, len(fired_per_case), ORDER_BATCH_CASES):
-        batch = fired_per_case[batch_start:batch_start + ORDER_BATCH_CASES]
-        batch_size = len(batch)
-        fire_count = sum(len(fired) for fired in batch)
-        batch_orders: list[list[tuple[int, int]]] = [[] for _ in batch]
-        if fire_count > 0:
-            spike_mask = np.zeros((spatial_count, batch_size), dtype=bool)
-            for case_col, fired in enumerate(batch):
-                for out_y, out_x in fired:
-                    spike_mask[out_y * out_cols + out_x, case_col] = True
-            case_cols = jnp.broadcast_to(jnp.arange(batch_size, dtype=jnp.int32), (spatial_count, batch_size))
-            stream = extract_output_events_conv(jnp.asarray(spike_mask), case_cols,
-                                                jnp.ones((spatial_count, batch_size), dtype=jnp.float32),
-                                                jnp.arange(batch_size, dtype=jnp.float32), case_cols,
-                                                max_total_spikes=fire_count)
-            real_count = int(stream.n_real_events)
-            if real_count != fire_count:
-                raise RuntimeError(f"訓練端排出 {real_count} 筆,應該是 {fire_count} 筆")
-            spike_cases = np.asarray(stream.event_times)[:real_count].astype(np.int64)
-            spike_x, spike_y, spike_c = (np.asarray(coord) for coord in
-                                         unravel_conv_source(stream.event_source_idx[:real_count], out_rows, out_cols))
-            if np.any(spike_c != 0) or np.any(np.diff(spike_cases) < 0):
-                raise RuntimeError("訓練端排出的事件 o_c 不是 0,或沒有照事件先後排")
-            for case_col, out_y, out_x in zip(spike_cases, spike_y, spike_x):
-                batch_orders[int(case_col)].append((int(out_y), int(out_x)))
-            for fired, order in zip(batch, batch_orders):
-                if sorted(order) != sorted(fired):
-                    raise RuntimeError(f"訓練端排出 {order},跟 fire 的 {fired} 不是同一批神經元")
-        orders += batch_orders
-    return orders
+    return [[divmod(neuron, out_cols) for neuron in spike_order(out_y * out_cols + out_x for out_y, out_x in fired)]
+            for fired in fired_per_case]
 
 
-def build_reference_rows(axis_candidates, extract_output_events_conv, unravel_conv_source,
-                         kernel_size: int, stride: int, padding: int,
+def build_reference_rows(kernel_size: int, stride: int, padding: int,
                          out_rows: int, out_cols: int, y_width: int, x_width: int,
                          rng: np.random.Generator) -> list[str]:
     bank_count = (kernel_size + stride - 1) // stride
-    candidate_count = (kernel_size - 1) // stride + 1   # 訓練端的寫法,跟 ceil(K/S) 相同
+    candidate_count = (kernel_size - 1) // stride + 1   # ceil(K/S) 的整數寫法
     if candidate_count != bank_count:
         raise RuntimeError(f"候選數 {candidate_count} 跟 bank 數 {bank_count} 不一致")
     out_y_width = max(1, (out_rows - 1).bit_length())
     out_x_width = max(1, (out_cols - 1).bit_length())
 
-    row_candidates = axis_candidate_lists(axis_candidates, y_width, kernel_size, stride, padding,
-                                          candidate_count, out_rows)
-    col_candidates = axis_candidate_lists(axis_candidates, x_width, kernel_size, stride, padding,
-                                          candidate_count, out_cols)
+    row_candidates = axis_candidate_lists(y_width, kernel_size, stride, padding, candidate_count, out_rows)
+    col_candidates = axis_candidate_lists(x_width, kernel_size, stride, padding, candidate_count, out_cols)
 
-    # 先排出全部 case(亂數照原本的順序取),送出順序最後一次交給訓練端算
+    # 先排出全部 case(亂數照原本的順序取),送出順序最後一次算
     case_fields = []    # 每個 case 送出順序之前的欄位
     case_coords = []    # 每個 case 合法 bank 的座標
     fired_per_case = [] # 每個 case pending 的 (o_y, o_x)
@@ -163,7 +125,7 @@ def build_reference_rows(axis_candidates, extract_output_events_conv, unravel_co
             left_col = axis_min_bank(in_x, stride, padding, bank_count)
             check_min_bank_order([out_x for out_x, _ in x_candidates], left_col, bank_count, in_x)
 
-            # 合法 bank 的座標;兩軸都合法才是候選,跟 build_conv_structure 的 valid_y & valid_x 相同
+            # 合法 bank 的座標;兩軸都合法才是候選
             coords: dict[int, tuple[int, int]] = {}
             for out_y, _ in y_candidates:
                 for out_x, _ in x_candidates:
@@ -190,7 +152,7 @@ def build_reference_rows(axis_candidates, extract_output_events_conv, unravel_co
                 case_coords.append(coords)
                 fired_per_case.append([coords[bank] for bank in subset])
 
-    orders = training_orders(extract_output_events_conv, unravel_conv_source, fired_per_case, out_rows, out_cols)
+    orders = send_orders(fired_per_case, out_cols)
     rows = []
     step_count = 0
     for fields, coords, order in zip(case_fields, case_coords, orders):
@@ -206,23 +168,13 @@ def build_reference_rows(axis_candidates, extract_output_events_conv, unravel_co
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--training-repo", required=True, type=Path,
-                        help="Spiking-Affine-Lazy-Training 的根目錄")
     parser.add_argument("--out-dir", required=True, type=Path, help="參考答案輸出目錄")
     args = parser.parse_args()
-
-    # 運算量很小,固定用 CPU,不去佔 GPU 記憶體(GPU 可能正在跑訓練)
-    import jax
-    jax.config.update("jax_platforms", "cpu")
-
-    sys.path.insert(0, str(args.training_repo.resolve()))
-    from salt_core.connectivity.conv import _axis_candidates, unravel_conv_source
-    from salt_core.stream import extract_output_events_conv
 
     rng = np.random.default_rng(SEED)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for params in PARAM_SETS:
-        rows = build_reference_rows(_axis_candidates, extract_output_events_conv, unravel_conv_source, *params, rng)
+        rows = build_reference_rows(*params, rng)
         out_path = args.out_dir / ref_file_name(*params)
         out_path.write_text("\n".join(rows) + "\n", encoding="ascii")
         print(f"{out_path.name}: {rows[-1]}, {out_path.stat().st_size / 1e6:.1f} MB")

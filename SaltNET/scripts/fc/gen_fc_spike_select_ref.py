@@ -1,10 +1,9 @@
 """產生 tb_fc_spike_select.sv 用的參考答案。
 
-送出順序用訓練端 salt_core.stream.extract_output_events_fc 算:它是 FC 層 forward 把這一層的 spike 排成
-下一層事件流的函式,同一筆事件讓幾顆神經元同時 fire 時,照神經元編號由小到大(SaltFC管線.md 第 2 節)。
-每個 case 是「第 y 列、這一列哪幾行還沒送」:做一個 n_out 顆神經元、只有一筆輸入事件的 spike_mask,
-在 y*n_col + x 的位置設成 fire,呼叫 extract_output_events_fc,前 n_real_events 筆的 event_source_idx
-就是預期送出的 i。最後一列空的位置(y*n_col + x >= n_out)上層會先遮成 0,不會亮。
+送出順序用 reference_model.spike_order:同一筆事件讓幾顆神經元同時 fire 時,照神經元編號由小到大
+(SaltFC管線.md 第 2 節)。
+每個 case 是「第 y 列、這一列哪幾行還沒送」:一筆輸入事件讓 y*n_col + x 這幾顆神經元 fire,
+排出來的神經元編號就是預期送出的 i。最後一列空的位置(y*n_col + x >= n_out)上層會先遮成 0,不會亮。
 每一列窮舉這一列合法行的全部子集合。
 
 答案檔一行一個指令,第一個欄位是種類,欄位以空白分隔:
@@ -16,14 +15,14 @@
 
 用法(WSL,conda 環境 jax,在 scripts/fc 目錄執行):
     python gen_fc_spike_select_ref.py \
-        --training-repo /mnt/d/Project/Spiking-Affine-Lazy-Training \
         --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/fc/ref
 """
 import argparse
 import sys
 from pathlib import Path
 
-import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # scripts/:reference_model.py
+from reference_model import spike_order  # noqa: E402
 
 # 參數組:(OUT_NEURONS, NEURONS_PER_ROW),跟 run_tb_fc_spike_select.tcl 的清單一致
 PARAM_SETS = [
@@ -43,23 +42,7 @@ def ref_file_name(out_neurons: int, neurons_per_row: int) -> str:
     return f"fc_spike_select_OUT{out_neurons}_COL{neurons_per_row}.txt"
 
 
-def emitted_neurons(extract_output_events_fc, fired: list[int], out_neurons: int) -> list[int]:
-    """一筆輸入事件讓 fired 這幾顆神經元 fire,訓練端排出來的送出順序(神經元編號)。"""
-    import jax.numpy as jnp
-
-    spike_mask = np.zeros((out_neurons, 1), dtype=bool)
-    spike_mask[fired, 0] = True
-    stream = extract_output_events_fc(jnp.asarray(spike_mask),
-                                      jnp.zeros((out_neurons, 1), dtype=jnp.int32),
-                                      jnp.ones((out_neurons, 1), dtype=jnp.float32),
-                                      jnp.zeros((1,), dtype=jnp.float32))
-    real_count = int(stream.n_real_events)
-    if real_count != len(fired):
-        raise RuntimeError(f"fire {fired}:訓練端排出 {real_count} 筆,應該是 {len(fired)} 筆")
-    return [int(neuron) for neuron in np.asarray(stream.event_source_idx)[:real_count]]
-
-
-def build_reference_rows(extract_output_events_fc, out_neurons: int, neurons_per_row: int) -> list[str]:
+def build_reference_rows(out_neurons: int, neurons_per_row: int) -> list[str]:
     row_count = -(-out_neurons // neurons_per_row)
     rows = []
     step_count = 0
@@ -69,8 +52,7 @@ def build_reference_rows(extract_output_events_fc, out_neurons: int, neurons_per
         for subset in range(1 << len(valid_columns)):
             columns = [column for bit, column in enumerate(valid_columns) if (subset >> bit) & 1]
             pending = sum(1 << column for column in columns)
-            order = emitted_neurons(extract_output_events_fc, [row_base + column for column in columns],
-                                    out_neurons)
+            order = spike_order(row_base + column for column in columns)
             fields = ["case", row_base, pending, len(order)] + order
             rows.append(" ".join(str(field) for field in fields))
             step_count += len(order)
@@ -81,21 +63,12 @@ def build_reference_rows(extract_output_events_fc, out_neurons: int, neurons_per
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--training-repo", required=True, type=Path,
-                        help="Spiking-Affine-Lazy-Training 的根目錄")
     parser.add_argument("--out-dir", required=True, type=Path, help="參考答案輸出目錄")
     args = parser.parse_args()
 
-    # 運算量很小,固定用 CPU,不去佔 GPU 記憶體(GPU 可能正在跑訓練)
-    import jax
-    jax.config.update("jax_platforms", "cpu")
-
-    sys.path.insert(0, str(args.training_repo.resolve()))
-    from salt_core.stream import extract_output_events_fc
-
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for params in PARAM_SETS:
-        rows = build_reference_rows(extract_output_events_fc, *params)
+        rows = build_reference_rows(*params)
         out_path = args.out_dir / ref_file_name(*params)
         out_path.write_text("\n".join(rows) + "\n", encoding="ascii")
         print(f"{out_path.name}: {rows[-1]}")

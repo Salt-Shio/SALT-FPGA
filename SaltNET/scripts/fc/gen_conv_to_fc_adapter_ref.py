@@ -1,8 +1,8 @@
 """產生 tb_conv_to_fc_adapter_*.sv 用的參考答案。
 
 ConvToFCAdapter 把 conv 送出的座標 (o_x, o_y, o_c, t) 換成 FC 收的攤平編號 (src, t)。
-答案用訓練端 salt_core.connectivity.conv.unravel_conv_source 產生:它把 src 拆回 (x, y, c),
-conv 層讀輸入事件就是用它,也就是訓練端攤平順序的定義。每組參數把 0 ~ n_in-1 每個 src 各放兩次、順序打亂,
+答案用 reference_model.unravel_conv_source 產生:它把 src 拆回 (x, y, c),src = c*H*W + y*W + x,
+也就是訓練端攤平順序的定義。每組參數把 0 ~ n_in-1 每個 src 各放兩次、順序打亂,
 拆成座標當輸入,預期輸出就是 src;另外用 numpy 的 ravel_multi_index 把座標攤平回去,跟 src 相同才寫檔。
 t 不遞減、可以重複,第一筆 0、最後一筆 2^TIME_WIDTH-1(轉接模組只原樣傳過去)。
 
@@ -29,7 +29,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "conv"))
 from gen_weight_lookup_ref import write_lines  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # scripts/:quant_versions.py
-from quant_versions import QUANT_RUN_DIR, SATURATE_VERSION, WRAP_VERSION  # noqa: E402  量化資料夾,換權重改 quant_versions.txt
+from quant_versions import SATURATE_VERSION, WRAP_VERSION, load_quant_model_of  # noqa: E402  量化資料夾,換權重改 quant_versions.txt
+from reference_model import unravel_conv_source  # noqa: E402
 
 TIME_WIDTH = 16
 TRAINED_SHAPE = (16, 9, 9)
@@ -52,24 +53,26 @@ def ref_file_stem(in_channels: int, in_rows: int, in_cols: int) -> str:
     return f"conv_to_fc_adapter_C{in_channels}_H{in_rows}_W{in_cols}_T{TIME_WIDTH}"
 
 
-def check_trained_shape(training_repo: Path, load_quantized) -> None:
+def check_trained_shape(training_repo: Path) -> None:
     """繞回、飽和兩版的 conv2(倒數第二層)輸出形狀、out 層的 n_in 要跟 TRAINED_SHAPE 相同。"""
     for version in (WRAP_VERSION, SATURATE_VERSION):
-        model_file = load_quantized(training_repo / QUANT_RUN_DIR / version / "model.npz")
-        conv_layer, fc_layer = model_file.network.layers[-2:]
-        shape = (conv_layer.oc, conv_layer.h_out, conv_layer.w_out)
+        network = load_quant_model_of(training_repo, version).network
+        conv_name, fc_name = network.names[-2:]
+        conv_layer, fc_layer = network.layers[-2:]
+        shape = conv_layer.output_shape
+        n_in = fc_layer.weight_shape[1]
         if shape != TRAINED_SHAPE:
-            raise RuntimeError(f"{version} 的 {conv_layer.name} 輸出形狀是 {shape},不是 {TRAINED_SHAPE}")
-        if fc_layer.n_in != int(np.prod(TRAINED_SHAPE)):
-            raise RuntimeError(f"{version} 的 {fc_layer.name} n_in 是 {fc_layer.n_in},跟 {conv_layer.name} 輸出不同")
-        print(f"{version}:{conv_layer.name} 輸出 {shape}、{fc_layer.name} n_in {fc_layer.n_in}")
+            raise RuntimeError(f"{version} 的 {conv_name} 輸出形狀是 {shape},不是 {TRAINED_SHAPE}")
+        if n_in != int(np.prod(TRAINED_SHAPE)):
+            raise RuntimeError(f"{version} 的 {fc_name} n_in 是 {n_in},跟 {conv_name} 輸出不同")
+        print(f"{version}:{conv_name} 輸出 {shape}、{fc_name} n_in {n_in}")
 
 
-def reference_lines(rng: np.random.Generator, shape: tuple[int, int, int], unravel_conv_source) -> list[str]:
+def reference_lines(rng: np.random.Generator, shape: tuple[int, int, int]) -> list[str]:
     in_channels, in_rows, in_cols = shape
     in_neurons = in_channels * in_rows * in_cols
     sources = rng.permutation(np.repeat(np.arange(in_neurons), REPEAT_PER_SOURCE))
-    x, y, c = (np.asarray(part).astype(np.int64) for part in unravel_conv_source(sources, in_rows, in_cols))
+    x, y, c = unravel_conv_source(sources, in_rows, in_cols)
     if not np.array_equal(np.ravel_multi_index((c, y, x), shape), sources):
         raise RuntimeError(f"{shape}:unravel_conv_source 拆出的座標攤平回去跟 src 不同")
     if x.max() >= in_cols or y.max() >= in_rows or c.max() >= in_channels:
@@ -87,19 +90,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--training-repo", required=True, type=Path,
-                        help="Spiking-Affine-Lazy-Training 的根目錄")
+                        help="訓練端(Spiking-Affine-Lazy-Training)的根目錄")
     parser.add_argument("--out-dir", required=True, type=Path, help="參考答案輸出目錄")
     args = parser.parse_args()
 
     # 運算量不大,固定用 CPU,不去佔 GPU 記憶體(GPU 可能正在跑訓練)
     import jax
     jax.config.update("jax_platforms", "cpu")
-    import jax.numpy as jnp
     sys.path.insert(0, str(args.training_repo.resolve()))
-    from salt_core.connectivity.conv import unravel_conv_source
-    from salt_core.io import load_quantized
 
-    check_trained_shape(args.training_repo, load_quantized)
+    check_trained_shape(args.training_repo.resolve())
 
     stems = [ref_file_stem(*shape) for shape in PARAM_SETS]
     if len(set(stems)) != len(stems):
@@ -108,8 +108,7 @@ def main() -> None:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(SEED)
     for shape in PARAM_SETS:
-        lines = reference_lines(rng, shape,
-                                lambda source, rows, cols: unravel_conv_source(jnp.asarray(source), rows, cols))
+        lines = reference_lines(rng, shape)
         ref_path = args.out_dir / f"{ref_file_stem(*shape)}.txt"
         write_lines(ref_path, lines)
         print(f"{ref_path.name}:{len(lines) - 1} 筆")
