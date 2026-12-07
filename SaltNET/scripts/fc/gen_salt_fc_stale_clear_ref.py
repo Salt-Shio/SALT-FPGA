@@ -1,12 +1,12 @@
 """產生 tb_salt_fc_stale_clear.sv 的參考答案:整層 SaltFC 開過期標記(STALE_CLEAR = 1),一條不 reset 的輸入,
 FC 兩筆輸入之間刻意隔很久,時間位寬縮成 STREAM_TIME_WIDTH,讓時間戳記真的繞回(docs/SNN/Todo「時間處理 → T4」)。
 
-目標:FC 隔超過一圈才收到下一筆事件時,那筆事件 10 顆神經元照樣跟訓練端對上(全部完全衰減)。
-- 訓練端用完整的時間(不繞回)算,所以它的答案就是正確答案;硬體的時間只有 STREAM_TIME_WIDTH 位元,
+目標:FC 隔超過一圈才收到下一筆事件時,那筆事件 10 顆神經元照樣跟 salt 對上(全部完全衰減)。
+- salt 用完整的時間(不繞回)算,所以它的答案就是正確答案;硬體的時間只有 STREAM_TIME_WIDTH 位元,
   答案檔裡的時間都寫 mod 2^W(W = STREAM_TIME_WIDTH)。
 - 沒有標記時會算錯的事件:真實隔了 2^W 以上、繞回後算出的 Δt 落在 0~Δt_max(A 不是 0),而且之前的電位不是 0。
   繞回後算出的 Δt 超過 Δt_max 時查表本來就是 A = 0,有沒有標記都對。
-  這支腳本用同一個訓練端函式,拿繞回後的 Δt 再算一次每筆事件,數出哪幾筆會不同,要剛好是 GAP_CASES 裡標了
+  這支腳本用同一條更新算式(reference_model),拿繞回後的 Δt 再算一次每筆事件,數出哪幾筆會不同,要剛好是 GAP_CASES 裡標了
   「會錯」的那幾段的第一筆;testbench 拿掉標記時要 FAIL(反向測試)。
 
 輸入(一條,中間不 reset):先一段 BURST_EVENTS 筆的密集事件把電位累積起來,之後 GAP_CASES 每一項一段:
@@ -18,7 +18,7 @@ testbench 怎麼讓「現在」往前走(網路裡是 conv1 一直收到不會�
 前提(SaltFC 檔頭)也在 testbench 每拍檢查。
 
 參數組:訓練端 out 層(不 fire)繞回版、飽和版,n_col = 4(10 顆分 3 列)、1(10 列),TIME_WIDTH = STREAM_TIME_WIDTH。
-權重、衰減表用訓練端 model.npz 的,權重檔、衰減表檔用訓練端 salt_core.fpga_export 的函式寫(同 gen_salt_fc_ref.py),
+權重、衰減表用訓練端量化模型檔的,權重檔、衰減表檔用 fpga_export 的函式寫(同 gen_salt_fc_ref.py),
 n_col = 4 時要跟 sources_1/mem 匯出的 out_*.mem 相同。
 
 答案檔一個參數組一個,格式同 gen_salt_fc_ref.py 不 fire 的層(整條輸入是一筆 sample),只有 in 行多一欄完整時間:
@@ -42,7 +42,8 @@ SCRIPTS_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SCRIPTS_DIR / "fc"))
 sys.path.insert(0, str(SCRIPTS_DIR))   # scripts/:quant_versions.py
 import gen_salt_fc_ref as fc_ref  # noqa: E402
-from quant_versions import QUANT_RUN_DIR, SATURATE_VERSION, WRAP_VERSION  # noqa: E402
+import salt_runner  # noqa: E402
+from quant_versions import SATURATE_VERSION, WRAP_VERSION, load_quant_model_of  # noqa: E402
 
 STREAM_TIME_WIDTH = 11   # W:2,048 ms 繞回,標記門檻 2^(W-1) = 1,024
 SEED = 0
@@ -107,16 +108,16 @@ def wrapped_mismatches(model: fc_ref.LayerModel, events: np.ndarray) -> list[int
     """沒有標記時會算錯的事件:每筆事件照正確的前一個狀態,拿完整時間的 Δt 跟繞回後的 Δt 各算一次,不同的位置。"""
     p = model.params
     period = 1 << p.time_width
-    membrane = np.zeros(p.out_neurons, dtype=np.int32)
+    membrane = np.zeros(p.out_neurons, dtype=np.int64)
     last_time = 0
     mismatches = []
     for event_index, (src, t) in enumerate(events):
-        q_code = model.q[:, src].astype(np.int32)
+        q_code = model.q[:, src]
         results = []
         for delta in (int(t) - last_time, (int(t) - last_time) % period):
-            v_final, _, _ = model.update(membrane, np.full(p.out_neurons, delta, dtype=np.int32), q_code,
-                                         model.threshold_codes)
-            results.append(np.asarray(v_final))
+            v_final, _, _ = model.update(membrane, np.full(p.out_neurons, delta, dtype=np.int64), q_code,
+                                         model.thresholds)
+            results.append(v_final)
         if not np.array_equal(results[0], results[1]):
             mismatches.append(event_index)
         membrane = results[0]
@@ -136,20 +137,17 @@ def sample_lines(params: StaleClearParamSet, events: np.ndarray, loop_result: di
     return lines
 
 
-def build_references(training: dict, training_repo: Path, out_dir: Path) -> None:
+def build_references(training_repo: Path, out_dir: Path) -> None:
     events, case_starts = build_events(PARAM_SETS[0][1].in_neurons)
     expected_mismatches = [start for start, (_, wrong, _) in zip(case_starts, GAP_CASES) if wrong]
     for version, params in PARAM_SETS:
-        model_file = training["load_quantized"](training_repo / QUANT_RUN_DIR / version / "model.npz")
-        fc_layer, model = fc_ref.trained_layer_model(training, model_file, version, params)
-        fc_ref.write_data_files(training, out_dir, params, model.q, model.decay_table, None)
-        fc_ref.check_exported_files(training, version, params, out_dir)
+        model = fc_ref.trained_layer_model(load_quant_model_of(training_repo, version), version, params)
+        fc_ref.write_data_files(out_dir, params, model.q, model.decay_table, None)
+        fc_ref.check_exported_files(version, params, out_dir)
 
-        raw = training["InputEvents"].checked(events[:, 1], events[:, 0], len(events))
-        stream = training["Network"](input_shape=(params.in_neurons,), layers=(fc_layer,)).input_stream(raw)
-        output = model.official_forward(fc_layer, stream)
+        official = model.single_layer_runner().run(events[:, 1], events[:, 0], trace=True)["fc"]
         loop_result = model.run_events(events)
-        fc_ref.check_against_official(model, events, loop_result, output)
+        fc_ref.check_against_official(model, events, loop_result, official)
 
         mismatches = wrapped_mismatches(model, events)
         if mismatches != expected_mismatches:
@@ -162,13 +160,13 @@ def build_references(training: dict, training_repo: Path, out_dir: Path) -> None
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--training-repo", required=True, type=Path, help="Spiking-Affine-Lazy-Training 的根目錄")
+    parser.add_argument("--training-repo", required=True, type=Path, help="訓練端(Spiking-Affine-Lazy-Training)的根目錄")
     parser.add_argument("--out-dir", required=True, type=Path, help="參考答案、資料檔輸出目錄")
     args = parser.parse_args()
 
-    training = fc_ref.load_training(args.training_repo)
+    salt_runner.setup_salt(args.training_repo)
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    build_references(training, args.training_repo, args.out_dir)
+    build_references(args.training_repo, args.out_dir)
 
 
 if __name__ == "__main__":
