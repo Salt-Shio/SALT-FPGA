@@ -6,7 +6,7 @@ synth_salt_stress_net.tcl 讀進來;要調 BRAM 用量就改這裡、重跑這�
     conv1 → conv2 → conv3 → 轉接模組 → FC1(fire)→ FC2(fire)→ FC3(輸出層,不 fire)
 權重碼是 b 位元二補數全範圍的亂數(共用 scripts/conv/gen_weight_lookup_ref.py 的 synthetic_q);
 門檻是 1 ~ 2^(w-1)-1 的亂數(正的,同訓練端的門檻)。用亂數是為了合成不會因為內容把 BRAM 的輸出腳修剪掉。
-兩版(繞回、飽和)權重相同;門檻照各版的 w 各抽一次。寫檔用訓練端 salt_core.fpga_export 的打包函式。
+兩版(繞回、飽和)權重相同;門檻照各版的 w 各抽一次。寫檔用 fpga_export 的打包函式。
 衰減表不在這裡產生:synth_salt_stress_net.tcl 直接用 quant_versions.txt 指的量化資料夾裡訓練端匯出的檔
 (conv1、conv2 用自己的,conv3 借 conv2 的,FC1~FC3 借 out 層的)。
 
@@ -17,7 +17,6 @@ synth_salt_stress_net.tcl 讀進來;要調 BRAM 用量就改這裡、重跑這�
 
 用法(WSL,conda 環境 jax,在 scripts/net 目錄執行):
     python gen_salt_stress_net_mem.py \
-        --training-repo /mnt/d/Project/Spiking-Affine-Lazy-Training \
         --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.runs/stress_net_mem
 """
 import argparse
@@ -28,6 +27,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "conv"))
 from gen_weight_lookup_ref import synthetic_q, write_lines  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # scripts/:fpga_export.py
+from fpga_export import conv_weight_lines, fc_threshold_lines, fc_weight_lines, threshold_lines  # noqa: E402
 
 SEED = 0
 
@@ -120,12 +121,8 @@ def generics_lines(version: str, conv_shapes: list[tuple], fc_shapes: list[tuple
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--training-repo", required=True, type=Path, help="Spiking-Affine-Lazy-Training 的根目錄")
     parser.add_argument("--out-dir", required=True, type=Path, help="輸出目錄,底下每版一個子目錄")
     args = parser.parse_args()
-    sys.path.insert(0, str(args.training_repo.resolve()))
-    from salt_core.fpga_export import conv_weight_lines, fc_threshold_lines, fc_weight_lines, threshold_lines
-
     conv_shapes, fc_shapes = network_shapes()
 
     # 權重兩版共用,照層的順序從同一個 seed 抽
@@ -133,7 +130,7 @@ def main() -> None:
     weight_files = {}
     for name, in_channels, out_channels, kernel_size, _, _ in conv_shapes:
         q = synthetic_q(weight_rng, (out_channels, in_channels, kernel_size, kernel_size), WEIGHT_WIDTH)
-        weight_files[name] = conv_weight_lines(q, WEIGHT_WIDTH)
+        weight_files[name] = conv_weight_lines(q.reshape(out_channels, -1), in_channels, kernel_size, WEIGHT_WIDTH)
     for name, in_neurons, out_neurons, neurons_per_row, _ in fc_shapes:
         q = synthetic_q(weight_rng, (out_neurons, in_neurons), WEIGHT_WIDTH)
         weight_files[name] = fc_weight_lines(q, WEIGHT_WIDTH, neurons_per_row)
@@ -152,7 +149,7 @@ def main() -> None:
             if fires:
                 thresholds = random_thresholds(threshold_rng, out_neurons, widths[name])
                 write_lines(version_dir / f"{name}_threshold.mem",
-                            fc_threshold_lines(thresholds, out_neurons, widths[name], neurons_per_row))
+                            fc_threshold_lines(thresholds, widths[name], neurons_per_row))
         write_lines(version_dir / "generics.txt", generics_lines(version, conv_shapes, fc_shapes))
         print(f"{version}: {version_dir}")
     for name, in_neurons, out_neurons, neurons_per_row, _ in fc_shapes:

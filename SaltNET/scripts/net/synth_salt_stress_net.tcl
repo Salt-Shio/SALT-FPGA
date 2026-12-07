@@ -4,8 +4,7 @@
 # SaltNET.xpr.
 #   conv1 -> conv2 -> conv3 -> ConvToFCAdapter -> FC1 (fires) -> FC2 (fires) -> FC3 (output layer) -> FCMembraneRegister
 # Generate the data first (WSL, conda environment jax, in scripts/net):
-#   python gen_salt_stress_net_mem.py --training-repo /mnt/d/Project/Spiking-Affine-Lazy-Training \
-#       --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.runs/stress_net_mem
+#   python gen_salt_stress_net_mem.py --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.runs/stress_net_mem
 # It writes the weight and threshold files and generics.txt (network shape and widths, the only place they are set)
 # to SaltNET.runs/stress_net_mem/<version>/. The decay tables are the trained model's (quant_versions.txt):
 # conv1 and conv2 their own, conv3 borrows conv2's, FC1 to FC3 borrow the out layer's.

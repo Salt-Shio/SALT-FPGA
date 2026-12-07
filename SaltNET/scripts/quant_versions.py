@@ -2,10 +2,12 @@
 
 QUANT_RUN_DIR:量化資料夾的上一層,相對於訓練端 repo 根目錄。
 WRAP_VERSION、SATURATE_VERSION:繞回版、飽和版的量化資料夾名稱;匯出的 .mem 在 SaltNET.srcs/sources_1/mem/<名稱>/。
+load_quant_model_of:讀某一版的量化模型檔。
 """
 from pathlib import Path
 
 CONFIG_PATH = Path(__file__).resolve().parent / "quant_versions.txt"
+QUANT_MODEL_FILENAME = "quantized_model.npz"
 _KEYS = ("quant_run_dir", "wrap", "saturate")
 
 
@@ -29,3 +31,12 @@ _CONFIG = _read_config()
 QUANT_RUN_DIR = Path(_CONFIG["quant_run_dir"])
 WRAP_VERSION = _CONFIG["wrap"]
 SATURATE_VERSION = _CONFIG["saturate"]
+
+
+def load_quant_model_of(training_repo: Path, version: str):
+    """training_repo/QUANT_RUN_DIR/<version>/quantized_model.npz 讀成 salt 的 SavedQuantModel。
+
+    要先把 training_repo 放進 sys.path(salt 在那裡),這裡才 import 得到。
+    """
+    from salt.saving import load_quant_model
+    return load_quant_model(training_repo / QUANT_RUN_DIR / version / QUANT_MODEL_FILENAME)

@@ -3,7 +3,7 @@
 每列一行,答案是第 y 列 n_col 顆神經元的門檻 v_th[y*n_col + x],最後一列空的位置是 0。
 答案直接從 v_th 算,不經過門檻檔的打包,所以也驗證了匯出格式跟 RTL 的切法一致。
 訓練端實際的 FC 層(out)不 fire、沒有門檻,所以只有人工參數組:隨機產生 v_th,前兩個固定成 w 位元二補數的上下界。
-門檻檔用訓練端 salt_core.fpga_export.fc_threshold_lines 寫,跟答案放在同一個目錄。
+門檻檔用 fpga_export.fc_threshold_lines 寫,跟答案放在同一個目錄。
 產生隨機值跟寫檔共用 scripts/conv/gen_weight_lookup_ref.py 的 synthetic_q、write_lines(synthetic_q 對任何位寬的有號碼都適用)。
 
 答案檔一行一列,欄位以空白分隔:
@@ -11,7 +11,6 @@
 
 用法(WSL,conda 環境 jax,在 scripts/fc 目錄執行):
     python gen_fc_threshold_lookup_ref.py \
-        --training-repo /mnt/d/Project/Spiking-Affine-Lazy-Training \
         --out-dir /mnt/d/Project/SALT-FPGA/SaltNET/SaltNET.srcs/sim_1/new/fc/ref
 """
 import argparse
@@ -22,6 +21,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "conv"))
 from gen_weight_lookup_ref import synthetic_q, write_lines  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # scripts/:fpga_export.py
+from fpga_export import fc_threshold_lines  # noqa: E402
 
 # 參數組:(OUT_NEURONS, NEURONS_PER_ROW, MEMBRANE_WIDTH),跟 run_tb_fc_threshold_lookup.tcl 的清單一致;
 # READ_LATENCY 不影響答案,在 run_tb_fc_threshold_lookup.tcl 另外組
@@ -59,13 +60,8 @@ def reference_rows(thresholds: np.ndarray, neurons_per_row: int) -> list[str]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--training-repo", required=True, type=Path,
-                        help="Spiking-Affine-Lazy-Training 的根目錄")
     parser.add_argument("--out-dir", required=True, type=Path, help="參考答案輸出目錄")
     args = parser.parse_args()
-
-    sys.path.insert(0, str(args.training_repo.resolve()))
-    from salt_core.fpga_export import fc_threshold_lines
 
     stems = [ref_file_stem(*params) for params in SYNTHETIC_SETS]
     if len(set(stems)) != len(stems):
@@ -80,7 +76,7 @@ def main() -> None:
         ref_path = args.out_dir / f"{stem}.txt"
         write_lines(ref_path, reference_rows(thresholds, neurons_per_row))
         write_lines(args.out_dir / f"{stem}_threshold.mem",
-                    fc_threshold_lines(thresholds, out_neurons, membrane_width, neurons_per_row))
+                    fc_threshold_lines(thresholds, membrane_width, neurons_per_row))
         print(f"{ref_path.name}: 人工參數")
 
 
