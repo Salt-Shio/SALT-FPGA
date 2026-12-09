@@ -4,7 +4,7 @@
 
 | Part | 標題 | 做什麼 | spec | Record |
 |---|---|---|---|---|
-| 1 | 播放器 | 從輸入 BRAM 讀事件，照 $(t_i - t_0)\times k$ 送出，網路收不下就等。模擬驗證 | — | — |
+| 1 | 播放器 | 從輸入 BRAM 讀事件，照 $(t_i - t_0)\times k$ 送出，網路收不下就等。模擬驗證 | [Part1-播放器.md](Part1-播放器.md) | — |
 | 2 | 傳輸上板 | block design(GPIO、輸入 BRAM、DMA)、u-dma-buf、PS 的 C 程式、app bundle。不接網路，播放器送出的事件直接經 DMA 送回，上板確認跟寫進去的相同 | — | — |
 | 3 | 空了port | `SaltConv`、`SaltFC`、`ConvToFCAdapter` 加「空了」的 port，`SaltConvFCNet` 合起來。模擬時每一拍跟 testbench 的 `net_idle()` 比 | — | — |
 | 4 | 結果送出 | `update_done` 打包成 32 byte → FIFO → AXI-Stream、丟筆計數、帶 TLAST 的結尾。模擬驗證 | — | — |
@@ -127,8 +127,8 @@ SaltConvFCNet ──每次 FC 更新──▶ FIFO ──▶ AXI DMA ──▶ D
 
 ### 時脈
 
-- 先用 100 MHz，PL 裡全部同一個時脈，不用跨時脈。
-- 理由：網路的 4.8 ns 是單獨合成、埠延遲 0 量的，接進 block design 過不過不知道。先確認功能，再拉到 200 MHz。
+- 先用 125 MHz，PL 裡全部同一個時脈，不用跨時脈。
+- 理由：網路的 4.8 ns 是單獨合成、埠延遲 0 量的，接進 block design 過不過不知道。先確認功能，再拉到 200 MHz。選 125 MHz 是配合 `EvtDecoder` 現在跑的 `pl_clk0`(約 125 MHz)。
 - 時脈由 PS 的 PLL 除頻，不一定剛好整數 MHz。$k$ 的誤差只讓送出時間跟真實時間差一點，結果不受影響。
 
 ### 專案、載入
