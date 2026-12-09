@@ -5,7 +5,7 @@
 
 ## 現在
 
-- 下一個 Plan：事件輸入，還沒拆 Part。
+- 下一個 Plan：串通 PS-PL，還沒拆 Part。
 - 待使用者確認(agent 自己定的，使用者還沒看)：
     - 時間處理 T3：合成腳本的 `stale_clear` 選項、答案腳本容量不夠時反覆放大、`tb_salt_conv_fc_net_common.svh` 的幾處改動。細節在舊 TODO「時間處理 → T3」。
     - 時間處理 T4：暫存器名字(`event_time_stale`、`table_decay_code`)、testbench 的「現在」怎麼走、testbench 的小函式沒收成共用檔。細節在舊 TODO「時間處理 → T4」。
