@@ -1,0 +1,5 @@
+cycles_per_us 2
+count 3
+event 4644065c0000000a
+event 061880680000000e
+event e80e08240000000e

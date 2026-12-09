@@ -6,7 +6,7 @@
 #   synth_arguments $argv                       -> version, period, synth_only, stale_clear
 #   synth_enter_run_dir <directory name>        (under the directory Vivado was started in; synth_run_name builds it)
 #   synth_top <top> <generics> [extra files]    -> util_synth.rpt, bram_regs.txt
-#   synth_implement <period>                    (skipped with synth_only)
+#   synth_implement <period> [protect_multiply_dsps] (skipped with synth_only)
 #   synth_report <header> <path groups>         -> info.txt and the other reports
 # This file is ASCII only: Vivado reads Tcl sources in the system code page, not UTF-8.
 
@@ -19,7 +19,7 @@ source [file join $::synth_scripts_dir quant_versions.tcl]
 
 # Folders under sources_1/new read for every top (the same folders sim_common.tcl registers in the project);
 # modules the top does not use are read but not synthesized
-set ::synth_rtl_folders {lib conv fc net}
+set ::synth_rtl_folders {lib conv fc net board}
 
 # Command-line arguments of every synth_*.tcl:
 #   version     : wrap or saturate
@@ -78,7 +78,7 @@ proc synth_enter_run_dir {name} {
     cd $run_dir
 }
 
-# Read the RTL under sources_1/new/{lib,conv,fc,net} (and extra_files, e.g. a measurement-only top) and synthesize top
+# Read the RTL under sources_1/new/{lib,conv,fc,net,board} (and extra_files, e.g. a measurement-only top) and synthesize top
 # out-of-context (ports are not tied to package pins). generics: list of NAME=value. Afterwards, before placement:
 #   util_synth.rpt : utilization after synthesis (place_design can push BRAM output registers out to slice FFs,
 #                    so post-route FF counts are not comparable between runs)
@@ -108,18 +108,22 @@ proc synth_top {top generics {extra_files {}}} {
 # Measurement clock on the clk port; the other ports are treated as registers right at the boundary (delay 0), so only
 # paths inside the design count. salt_conv_impl.xdc (read after synthesis, so synthesis is not affected) puts
 # DONT_TOUCH on the multiply DSPs.
-proc synth_implement {period} {
+#   protect_multiply_dsps : 1 (default) reads salt_conv_impl.xdc and requires every NeuronUpdate multiply DSP to be
+#                           protected; 0 for a top without NeuronUpdate (e.g. the on-board test player in scripts/board)
+proc synth_implement {period {protect_multiply_dsps 1}} {
     create_clock -period $period -name clk [get_ports clk]
     set_input_delay 0 -clock clk [get_ports -filter {DIRECTION == IN && NAME != clk}]
     set_output_delay 0 -clock clk [all_outputs]
-    read_xdc [file join $::synth_srcs_dir constrs_1 new salt_conv_impl.xdc]
-    # A pattern that matches nothing only gives a critical warning; stop instead of measuring without the constraint.
-    # Only the NeuronUpdate multiply DSPs need it: a DSP elsewhere (e.g. a WeightMemory address y*n_in + src when n_in
-    # is not a power of 2) has no cut register to move.
-    set multiply_dsps [get_cells -quiet -hier -filter {REF_NAME == DSP48E2 && NAME =~ *neuron_update/*}]
-    set protected_dsps [get_cells -quiet -hier -filter {REF_NAME == DSP48E2 && NAME =~ *neuron_update/* && DONT_TOUCH}]
-    if {[llength $multiply_dsps] == 0 || [llength $protected_dsps] != [llength $multiply_dsps]} {
-        error "salt_conv_impl.xdc: DONT_TOUCH on [llength $protected_dsps] of [llength $multiply_dsps] NeuronUpdate DSP48E2 cells"
+    if {$protect_multiply_dsps} {
+        read_xdc [file join $::synth_srcs_dir constrs_1 new salt_conv_impl.xdc]
+        # A pattern that matches nothing only gives a critical warning; stop instead of measuring without the constraint.
+        # Only the NeuronUpdate multiply DSPs need it: a DSP elsewhere (e.g. a WeightMemory address y*n_in + src when n_in
+        # is not a power of 2) has no cut register to move.
+        set multiply_dsps [get_cells -quiet -hier -filter {REF_NAME == DSP48E2 && NAME =~ *neuron_update/*}]
+        set protected_dsps [get_cells -quiet -hier -filter {REF_NAME == DSP48E2 && NAME =~ *neuron_update/* && DONT_TOUCH}]
+        if {[llength $multiply_dsps] == 0 || [llength $protected_dsps] != [llength $multiply_dsps]} {
+            error "salt_conv_impl.xdc: DONT_TOUCH on [llength $protected_dsps] of [llength $multiply_dsps] NeuronUpdate DSP48E2 cells"
+        }
     }
 
     opt_design

@@ -195,7 +195,7 @@ SNN 硬體(Vivado 專案 `SaltNET`)怎麼開發：一個 Part 從頭到尾的步
     - 跟層無關的通用模組(參數只有寬度、深度、讀取延遲這類)放 `lib/`。
     - 只有某一種層、某一種功能用的，那一種一個資料夾。
     - 把好幾個模組串起來的頂層放 `net/`。
-    - 現在有的是 `lib/`、`conv/`、`fc/`、`net/`。要開新資料夾時，在那個 Part 的 spec 決定。
+    - 現在有的是 `lib/`、`conv/`、`fc/`、`net/`、`board/`(上板測試用的模組，串通 PS-PL Part 1 播放器 定的)。要開新資料夾時，在那個 Part 的 spec 決定。
 - 依賴方向：`lib/` 只用 `lib/`，專用的資料夾可以用 `lib/`，`lib/` 不用專用的。
 - testbench、答案檔、腳本照 RTL 同一套資料夾分：
     - testbench 在 `sim_1/new/<資料夾>/`，答案檔放在 testbench 旁邊的 `ref/`。

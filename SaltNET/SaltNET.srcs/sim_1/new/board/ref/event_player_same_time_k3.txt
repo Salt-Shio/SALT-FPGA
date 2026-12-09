@@ -1,0 +1,8 @@
+cycles_per_us 3
+count 6
+event ba284614000001f4
+event ee32856c000001f4
+event 0216082c000001f4
+event 0a1f8894000001f4
+event 2e3d074c000001f4
+event 8a0708a0000001f4
