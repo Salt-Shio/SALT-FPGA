@@ -1,8 +1,19 @@
 # 串通 PS-PL Part 說明
 
-這個 Plan 做什麼見 [Plan 索引](../README.md)。
+這個 Plan 做什麼見 [Plan 索引](../README.md)。編號照實作順序。
 
-狀態：還沒拆 Part。這份先記下拆 Part 之前定好的決定，拆 Part 時把內容搬進各 Part 的 spec，這份改回 Part 說明的格式。
+| Part | 標題 | 做什麼 | spec | Record |
+|---|---|---|---|---|
+| 1 | 播放器 | 從輸入 BRAM 讀事件，照 $(t_i - t_0)\times k$ 送出，網路收不下就等。模擬驗證 | — | — |
+| 2 | 傳輸上板 | block design(GPIO、輸入 BRAM、DMA)、u-dma-buf、PS 的 C 程式、app bundle。不接網路，播放器送出的事件直接經 DMA 送回，上板確認跟寫進去的相同 | — | — |
+| 3 | 空了port | `SaltConv`、`SaltFC`、`ConvToFCAdapter` 加「空了」的 port，`SaltConvFCNet` 合起來。模擬時每一拍跟 testbench 的 `net_idle()` 比 | — | — |
+| 4 | 結果送出 | `update_done` 打包成 32 byte → FIFO → AXI-Stream、丟筆計數、帶 TLAST 的結尾。模擬驗證 | — | — |
+| 5 | 接網路上板比對 | 接上 `MicrosecondToMillisecond` 跟網路，PC 產生輸入檔、答案檔，PS 比對 10 筆，繞回、飽和兩版各跑一次 | — | — |
+
+- Part 2 不接網路：上板出錯時分得出是傳輸還是網路的問題。
+- µs 換 ms 已經做好、測過(時間處理 T1 µs 換 ms)，不另開 Part，在 Part 5 接上。
+
+狀態：下面是拆 Part 之前定好的決定，寫各 Part 的 spec 時搬過去，搬完這份只留上面的 Part 表。
 
 ## 目標
 
