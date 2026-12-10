@@ -5,15 +5,11 @@
 
 ## 現在
 
-- 串通 PS-PL Part 2 傳輸上板：實作，spec 是 [Part2-傳輸上板.md](Plan/串通PS-PL-Spec/Part2-傳輸上板.md)。小項：
-    - `create_project.tcl` 建專案跟 block design、頂層 `SaltBoardTop.sv`，通過 `validate_bd_design`，確認 B 埠的位址單位是 byte。
-    - `build_bitstream.tcl` 合成、布局繞線，8 ns 餘裕 $\ge 0$，出 `.bit.bin`。
-    - `salt-board.dts`、`shell.json`、`load-salt-board.sh`。
-    - u-dma-buf 在 WSL 編譯，上板載入、讀得到 `phys_addr`(板子 kernel 5.15 不在它測過的版本)。
-    - `gen_board_transfer_input.py` 產生 N-MNIST 第 1~9 筆、$N = 2047$ 全隨機兩組情境。
-    - `transfer_test.c`：照 spec 第 9 條的順序跑、比對、`--inject` 反向測試。
-    - 上板跑全部情境、三種反向測試。
-    - 寫 Record。
+- 串通 PS-PL Part 2 傳輸上板：上板驗證，spec 是 [Part2-傳輸上板.md](Plan/串通PS-PL-Spec/Part2-傳輸上板.md)。上板前能做的在 `bd2ffc2`。要板子的步驟：
+    1. 跑 `SaltBoard/app_bundle/load-salt-board.sh`：u-dma-buf 能載入、讀得到 `phys_addr`(板子 kernel 5.15 不在它測過的版本)，時脈是 124,998,749 Hz。
+    2. 跑 `transfer_test` 全部 17 個情境(`SaltBoard/software/cases/board_transfer_cases.txt`)。
+    3. 跑三種反向測試(`--inject flip`、`count`、`nodma`)。
+    4. 寫 Record。
 - 待使用者確認(agent 自己定的，使用者還沒看)：
     - 時間處理 T3：合成腳本的 `stale_clear` 選項、答案腳本容量不夠時反覆放大、`tb_salt_conv_fc_net_common.svh` 的幾處改動。細節在舊 TODO「時間處理 → T3」。
     - 時間處理 T4：暫存器名字(`event_time_stale`、`table_decay_code`)、testbench 的「現在」怎麼走、testbench 的小函式沒收成共用檔。細節在舊 TODO「時間處理 → T4」。
