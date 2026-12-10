@@ -64,6 +64,20 @@ GENX320/app_bundle/csnn-fpga-evtdec/csnn-fpga-evtdec.bit.bin
 # 純測試資料不是原始碼,體積大,不進版控
 GENX320/scratch/
 
+# SaltBoard(上板專案):都可以重新產生,不進版控
+#   project/:Vivado 專案,SaltBoard/scripts/create_project.tcl 重建
+#   salt-board.bit.bin:SaltBoard/scripts/build_bitstream.tcl 產生
+#   salt-board.dtbo:salt-board.dts 用 dtc -@ 編譯
+#   u-dma-buf.ko:WSL 編 u-dma-buf,做法見 load-salt-board.sh 檔頭
+#   transfer_test:SaltBoard/software/Makefile 產生
+#   cases/:SaltNET/scripts/board/gen_board_transfer_input.py 產生(含 Part 1 情境檔的複本)
+SaltBoard/project/
+SaltBoard/app_bundle/salt-board.bit.bin
+SaltBoard/app_bundle/salt-board.dtbo
+SaltBoard/app_bundle/u-dma-buf.ko
+SaltBoard/software/transfer_test
+SaltBoard/software/cases/
+
 # Python 快取
 __pycache__/
 

@@ -58,7 +58,7 @@
 
 | 方向 | 埠 | 寬度 | 接到 PL 的什麼 |
 |---|---|---|---|
-| PS 主動讀寫 PL | `M_AXI_HPM0_FPD` | 32 位元 | GPIO、輸入 BRAM、DMA 的暫存器，用 SmartConnect 分出去 |
+| PS 主動讀寫 PL | `M_AXI_HPM0_FPD` | 32 位元 | GPIO、輸入 BRAM、DMA 的暫存器，用 Vivado 自動接線放的 interconnect 分出去 |
 | PL 主動寫 DDR | `S_AXI_HPC0_FPD` | 128 位元 | DMA |
 
 - 理由：GENX320 用這兩個埠、這兩個寬度在板子上跑過。
@@ -173,6 +173,9 @@
     1. `mmap` `/dev/mem` 拿到 BRAM、GPIO、DMA，要 `sudo` 執行。
     2. `open`(加 `O_SYNC`)、`mmap` `/dev/udmabuf0`，讀 `phys_addr`。
     3. reset DMA 再啟動：清掉上一次執行留下的狀態，例如上次跑到一半被中斷。
+- 某個情境失敗後，也 reset DMA 再啟動。
+    - 理由：失敗時 DMA 可能停在錯誤狀態(PG021：出錯會自己停下，要 reset 才會再動)，或留著收到一半的資料。不 reset 的話後面的情境跟著錯，看不出真的錯了幾個。
+    - 成功的情境後面不 reset：DMA 收完停在做完的狀態，下一個情境照步驟 5 寫位址、長度就會再收。成功的情境照原本的流程跑，才確認得了這個流程。
 - 每筆樣本(例：$N = 2000$、$k = 125$)：
 
 | 步驟 | 做什麼 | 寫的值 |
@@ -205,7 +208,8 @@
 | `SaltNET/scripts/board/gen_board_transfer_input.py` | 產生驗證段新加的兩組情境 |
 
 - Tcl 只用 ASCII(Vivado 用系統編碼讀 Tcl)。
-- 不進 git：`SaltBoard/project/`、`salt-board.dtbo`、`salt-board.bit.bin`、`transfer_test` 執行檔、`u-dma-buf.ko`，`.gitignore` 各寫一行註明怎麼產生。
+- 不進 git：`SaltBoard/project/`、`salt-board.dtbo`、`salt-board.bit.bin`、`transfer_test` 執行檔、`u-dma-buf.ko`、`SaltBoard/software/cases/`，`.gitignore` 各寫一行註明怎麼產生。
+    - `cases/` 是 `gen_board_transfer_input.py` 的輸出：新加的兩組情境，加上複製過來的 Part 1 情境檔，整個資料夾 scp 到板子。
 - u-dma-buf 的原始碼 clone 在 WSL，不進 repo。用哪個 commit 寫在 `load-salt-board.sh` 檔頭。
 - RTL 引用 `SaltNET` 的檔，不複製。
 
@@ -215,7 +219,8 @@
 |---|---|
 | `zynq_ultra_ps_e` | board preset `kv260_som`。開 `M_AXI_HPM0_FPD` 32 位元、`S_AXI_HPC0_FPD` 128 位元，其他 AXI 埠關掉。`pl_clk0` 125 MHz，開 `pl_resetn0`，不開中斷 |
 | `proc_sys_reset` | 從 `pl_resetn0` 產生 Xilinx IP 用的 reset |
-| SmartConnect | `M_AXI_HPM0_FPD` 分到 BRAM Controller、GPIO、DMA 的 `S_AXI_LITE` |
+| AXI Interconnect | `M_AXI_HPM0_FPD` 分到 BRAM Controller、GPIO、DMA 的 `S_AXI_LITE`，裡面自動做 32、64 位元的寬度轉換 |
+| SmartConnect | DMA 的 `M_AXI_S2MM` 接 `S_AXI_HPC0_FPD` |
 | `axi_bram_ctrl` | AXI4，資料 64 位元，單埠，接 Block Memory Generator 的 A 埠 |
 | `blk_mem_gen` | BRAM Controller 模式，雙埠 RAM，64 位元 × 2048，32 位元位址，輸出不加暫存器(讀出 1 拍)。B 埠設成對外的 port |
 | `axi_gpio` | 雙通道。通道 1 全輸出 32 位元，通道 2 全輸入 1 位元，預設輸出 0 |
@@ -229,8 +234,13 @@
 | GPIO | `0xA001_0000` | 64 KB |
 | DMA | `0xA002_0000` | 64 KB |
 
+- AXI Interconnect、SmartConnect、`proc_sys_reset` 由 Vivado 自動接線(`apply_bd_automation`)放，腳本不指定用哪一種。
+    - 原本寫兩邊都用 SmartConnect。實作時自動接線在 `M_AXI_HPM0_FPD` 那邊放了 AXI Interconnect，功能一樣，8 ns 時序過，照自動接線的。
 - 對外的 port：`pl_clk0`、GPIO 通道 1 的輸出、通道 2 的輸入、Block Memory Generator 的 B 埠、DMA 的 `S_AXIS_S2MM`。
-- B 埠的位址單位：做 block design 時看 B 埠的介面參數確認是 byte(第 4 條)。不是 byte 的話頂層不補 0，回來改這份 spec。
+- B 埠對外的 port 要指定 64 位元、16 KB(`MEM_WIDTH`、`MEM_SIZE`)。
+    - 原本沒指定。第一次建出來 B 埠是 Vivado 預設的 32 位元、8 KB：A 埠從 BRAM Controller 知道要 64 位元，B 埠接到外面，Vivado 不知道會接什麼。這樣播放器只讀得到每筆事件的低 32 位元。
+    - `create_project.tcl` 建完把兩埠的設定寫到 `project/bram_portb.txt`，確認兩埠都是 64 位元、16 KB、讀出 1 拍。
+- B 埠的位址單位是 byte(IP 回報 `BYTE_ADDRESS`)，頂層把播放器的位址補 3 個 0(第 4 條)。
 - 時脈約束由 PS 的 IP 產生，不另寫 XDC。
 
 ### 頂層 `SaltBoardTop` 的接線
@@ -300,6 +310,7 @@
     - 輸入 BRAM 用到最後一格。
     - GPIO 裡 $N$ 的 11 個位元全是 1。$N = 2000$(`0x7D0`)有 5 個位元是 0，那幾條線接錯看不出來。
     - 64 位元每一位都有 0 有 1。Part 1 的手寫情境只有位元 63~57 隨機，N-MNIST 的 $x$、$y$ 只到 33，很多位元一直是 0。
+    - 怎麼取：位元 63~34 隨機。時間取 $[2^{33} - 3000,\ 2^{33} + 3000)$ 裡的隨機值排序。跨過 $2^{33}$，時間的 34 個位元都有 0 有 1，整段只有 6000 µs($k = 1$ 時 6000 拍)。時間全隨機的話一筆樣本要播 $2^{34}$ µs。
 - 檔案格式照 Part 1(`cycles_per_us`、`count`、`event` 一行一個)，C 程式用 `fscanf` 讀。Part 1 的 7 個檔直接用，上板跟模擬讀同一份。
 - 新加的兩組由 `gen_board_transfer_input.py` 產生：
     - 重用 Part 1 的 `gen_event_player_mem.py` 組事件字、讀 N-MNIST 原始檔的函式。讀 N-MNIST 的函式改成可以取第 $i$ 筆，預設第 0 筆，Part 1 的結果不變。
@@ -322,6 +333,7 @@
 - 第三列順便驗證 Part 1 留下的「播放器接實際的 Block Memory Generator」：讀出延遲設錯的話，收到的會是錯位的資料。
 - 不通過時：
     - 印從第幾筆開始不同、那一筆的預期值跟實際值，不只印錯幾筆。
+    - 那一筆也從 A 埠把輸入 BRAM 那一格讀回來印：跟預期不同，是 PS 寫進 BRAM 就錯了。跟預期相同，是錯在播放器讀出之後(讀 B 埠、送出、DMA 寫 DDR)。
     - 收到的整塊存成檔，需要時 scp 回 PC。
 
 ### 反向測試
@@ -331,8 +343,8 @@
 | `--inject` | 改壞什麼 | 預期 |
 |---|---|---|
 | `flip` | 比對前把預期值的某一筆改掉一個位元 | 那一筆 FAIL，印出位置 |
-| `count` | GPIO 的 $N$ 寫成 $N - 1$ | 長度 FAIL |
-| `nodma` | 不啟動 DMA(跳過第 9 條步驟 5) | 2 秒逾時 FAIL，印出 `send_done = 0`(播放器卡在第一筆等 DMA 收) |
+| `count` | GPIO 的 $N$ 寫成 $N - 1$ | $N \ge 2$ 的情境長度 FAIL。$N = 1$ 的照常跑、PASS：$N - 1 = 0$ 不合播放器的前提 $N \ge 1$，行為沒有定義 |
+| `nodma` | 不給 DMA 緩衝區(跳過第 9 條步驟 5 的寫位址、大小) | 2 秒逾時 FAIL。`send_done` 印出來參考：DMA 沒給長度時會不會先收幾筆暫存在自己裡面，沒查到，所以不一定是 0 |
 
 ### 不另外寫 testbench
 

@@ -69,8 +69,8 @@ def hand_case_words(rng: np.random.Generator, times_us: list[int]) -> list[int]:
             for time_us in times_us]
 
 
-def nmnist_test_file(training_repo: Path, seed: int) -> Path:
-    """訓練端 load_split("test", ..., seed, ...) 抽出的第 0 筆是哪個檔:照 data/nmnist.py 的列檔、抽樣規則。"""
+def nmnist_test_file(training_repo: Path, seed: int, sample_index: int = 0) -> Path:
+    """訓練端 load_split("test", ..., seed, ...) 抽出的第 sample_index 筆是哪個檔:照 data/nmnist.py 的列檔、抽樣規則。"""
     test_dir = training_repo / "data" / "datasets" / "N-MNIST" / "Test"
     files: list[Path] = []
     for digit in range(NMNIST_CLASSES):
@@ -78,20 +78,20 @@ def nmnist_test_file(training_repo: Path, seed: int) -> Path:
         if not digit_dir.is_dir():
             raise FileNotFoundError(f"找不到 {digit_dir}")
         files.extend(sorted(digit_dir.glob("*.bin")))
-    picked = np.random.default_rng(seed).permutation(len(files))[0]
+    picked = np.random.default_rng(seed).permutation(len(files))[sample_index]
     return files[picked]
 
 
-def nmnist_words(training_repo: Path) -> list[int]:
-    """N-MNIST test 抽出的第 0 筆的前 MAX_EVENTS 個事件,時間用 µs;跟訓練端讀出來的對過才回傳。"""
-    raw = np.fromfile(nmnist_test_file(training_repo, conv_ref.TEST_SEED), dtype=np.uint8)
+def nmnist_words(training_repo: Path, sample_index: int = 0) -> list[int]:
+    """N-MNIST test 抽出的第 sample_index 筆的前 MAX_EVENTS 個事件,時間用 µs;跟訓練端讀出來的對過才回傳。"""
+    raw = np.fromfile(nmnist_test_file(training_repo, conv_ref.TEST_SEED, sample_index), dtype=np.uint8)
     if raw.size % NMNIST_EVENT_BYTES != 0:
         raise ValueError(f"N-MNIST 檔有 {raw.size} bytes,不是 {NMNIST_EVENT_BYTES} 的倍數")
     raw = raw.reshape(-1, NMNIST_EVENT_BYTES).astype(np.int64)[:conv_ref.MAX_EVENTS]
     x, y, polarity = raw[:, 0], raw[:, 1], raw[:, 2] >> 7
     time_us = ((raw[:, 2] & 0x7F) << 16) | (raw[:, 3] << 8) | raw[:, 4]
 
-    official = salt_runner.load_test_events(1, conv_ref.TEST_SEED, conv_ref.MAX_EVENTS)[0]   # (n, 4) 的 (x, y, c, t_ms)
+    official = salt_runner.load_test_events(sample_index + 1, conv_ref.TEST_SEED, conv_ref.MAX_EVENTS)[sample_index]   # (n, 4) 的 (x, y, c, t_ms)
     mine = np.stack([x, y, polarity, time_us // 1000], axis=1)
     if mine.shape != official.shape or not np.array_equal(mine, official):
         raise RuntimeError("重讀的 N-MNIST 事件跟訓練端 load_split 讀出來的不同:列檔或抽樣規則跟 data/nmnist.py 對不上")

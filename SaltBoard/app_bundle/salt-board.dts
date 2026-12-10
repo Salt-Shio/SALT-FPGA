@@ -1,0 +1,48 @@
+/*
+ * salt-board: device tree overlay for the SaltBoard bitstream (SALT-FPGA docs/SNN/Plan, PS-PL Plan Part 2 transfer on
+ * board, item 7). Loaded by `xmutil loadapp salt-board`.
+ *
+ * Compile (dtc from Vivado, or any dtc with -@):
+ *     dtc -@ -I dts -O dtb -o salt-board.dtbo salt-board.dts
+ *
+ * Three parts, copied from GENX320/app_bundle/csnn-fpga-evtdec/csnn-fpga-evtdec.dts (fragment@0 and fragment@1,
+ * written here with labels instead of the decompiled fragment form; the decompiled __fixups__ shows fragment@0
+ * targets fpga_full and fragment@1 targets amba):
+ *   1 fpga_full : bitstream file name, PL reset on load
+ *   2 afi0      : PS side width of the AXI ports, must match the PL side (driver xlnx,afi-fpga, kernel binding
+ *                 Documentation/devicetree/bindings/fpga/xlnx,afi-fpga.txt). <0..13 0>: every PL master port
+ *                 (S_AXI_HPC0_FPD is one of them) 128 bits. <14 0x800>: AFIFS, PS master ports, 0x800 = one 32-bit
+ *                 (M_AXI_HPM0_FPD) and one 128-bit. Same ports and widths as GENX320.
+ *   3 clocking0 : pl_clk0 (zynqmp_clk 71 = PL0_REF) set to 124,998,749 Hz, the rate Vivado reports for the 125 MHz
+ *                 request (PSU__CRL_APB__PL0_REF_CTRL__ACT_FREQMHZ 124.998749 in salt_board.bd)
+ * No nodes for the GPIO, input BRAM, DMA: transfer_test.c reads and writes them through /dev/mem, and a Linux driver
+ * bound to the DMA would program it at the same time.
+ */
+/dts-v1/;
+/plugin/;
+
+&fpga_full {
+	#address-cells = <2>;
+	#size-cells = <2>;
+	firmware-name = "salt-board.bit.bin";
+	pid = <0x0>;
+	resets = <&zynqmp_reset 116>;
+	uid = <0x0>;
+};
+
+&amba {
+	afi0: afi0 {
+		compatible = "xlnx,afi-fpga";
+		config-afi = <0 0>, <1 0>, <2 0>, <3 0>, <4 0>, <5 0>, <6 0>, <7 0>, <8 0>, <9 0>, <10 0>, <11 0>,
+		             <12 0>, <13 0>, <14 0x800>, <15 0>;
+	};
+
+	clocking0: clocking0 {
+		#clock-cells = <0>;
+		assigned-clock-rates = <124998749>;
+		assigned-clocks = <&zynqmp_clk 71>;
+		clock-output-names = "fabric_clk";
+		clocks = <&zynqmp_clk 71>;
+		compatible = "xlnx,fclk";
+	};
+};
