@@ -34,7 +34,9 @@ sudo xmutil unloadapp || true
 sudo xmutil loadapp $APP_NAME
 sleep 1
 
-echo "[3/3] pl_clk0 rate (expected 124998749)"
+# The .dtbo asks 124998749 Hz (the rate Vivado computed); the board reported 124999999 Hz on 2026-12-10
+# (Record of PS-PL Plan Part 2). Either is fine: k = 125 only shifts when events are sent.
+echo "[3/3] pl_clk0 rate (the board reported 124999999 before)"
 RATE_FILE=$(find /sys/devices/platform -path '*clocking0*' -name set_rate 2>/dev/null | head -1)
 if [ -n "$RATE_FILE" ]; then
 	echo "      $(cat "$RATE_FILE") Hz ($RATE_FILE)"

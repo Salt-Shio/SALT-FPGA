@@ -136,7 +136,7 @@
 |---|---|---|
 | PL 本身 | `firmware-name`、`resets` | 載哪個檔、載入時 reset PL |
 | 埠的寬度 | `afi0`(`xlnx,afi-fpga`) | PS 那邊的 AXI 埠設成跟 PL 一樣寬 |
-| 時脈 | `clocking0`(`xlnx,fclk`) | `pl_clk0` 設成 124,998,749 Hz |
+| 時脈 | `clocking0`(`xlnx,fclk`) | `pl_clk0` 要求 124,998,749 Hz(Vivado 算的)。上板讀回 124,999,999 Hz，見 Record |
 
 - 埠的寬度、時脈是 PS 裡的暫存器，載入 bitstream 不會改到，要靠這兩段叫 driver 去寫。
     - 漏了寬度：讀寫到的資料會錯。
@@ -344,7 +344,7 @@
 |---|---|---|
 | `flip` | 比對前把預期值的某一筆改掉一個位元 | 那一筆 FAIL，印出位置 |
 | `count` | GPIO 的 $N$ 寫成 $N - 1$ | $N \ge 2$ 的情境長度 FAIL。$N = 1$ 的照常跑、PASS：$N - 1 = 0$ 不合播放器的前提 $N \ge 1$，行為沒有定義 |
-| `nodma` | 不給 DMA 緩衝區(跳過第 9 條步驟 5 的寫位址、大小) | 2 秒逾時 FAIL。`send_done` 印出來參考：DMA 沒給長度時會不會先收幾筆暫存在自己裡面，沒查到，所以不一定是 0 |
+| `nodma` | 不給 DMA 緩衝區(跳過第 9 條步驟 5 的寫位址、大小) | 2 秒逾時 FAIL。`send_done` 印出來參考，不一定是 0：DMA 沒給長度時會先收下幾筆暫存在自己裡面，上板看到 $N = 1$、$N = 3$ 的情境 `send_done` 是 1 |
 
 ### 不另外寫 testbench
 
