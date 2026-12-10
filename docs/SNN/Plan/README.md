@@ -11,6 +11,6 @@
 | SaltConv | conv 層事件驅動 RTL：從介面做到兩層串接 conv1 → conv2，跟訓練端逐位元相同 | 完成 | [SaltConv-Spec/](SaltConv-Spec/) |
 | SaltFC | FC 層 RTL 跟層外的模組(膜電位暫存器、conv → FC 轉接)，串成整條網路 conv1 → conv2 → FC 跟訓練端逐次比對，再做合成量測 | 完成 | [SaltFC-Spec/](SaltFC-Spec/) |
 | 時間處理 | µs 換 ms、時間戳記繞回(conv 掃描、FC 過期標記)，整條網路打開這些功能量 4.8 ns | 完成 | [時間處理-Spec/](時間處理-Spec/) |
-| 串通 PS-PL | PS 送事件進 PL 的網路，PL 把輸出送回 PS，確認整個系統串得起來 | 還沒開始 | [串通PS-PL-Spec/](串通PS-PL-Spec/) |
+| 串通 PS-PL | PS 送事件進 PL 的網路，PL 把輸出送回 PS，確認整個系統串得起來 | 進行中 | [串通PS-PL-Spec/](串通PS-PL-Spec/) |
 | 事件輸入 | GenX320 的事件(`EvtDecoder` 的輸出)接進 conv1 | 還沒開始 | — |
 | 系統整合 | 網路接進實際的 KV260 設計：跟 `EvtDecoder` 的時脈、反壓，PS 還收不收相機事件 | 還沒開始 | — |
