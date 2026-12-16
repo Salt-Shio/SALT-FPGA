@@ -5,7 +5,7 @@
 
 ## 現在
 
-- 串通 PS-PL Part 4 結果送出：8 項談完，spec 補完實作規則、驗證，待使用者確認([Part4-結果送出.md](Plan/串通PS-PL-Spec/Part4-結果送出.md))。
+- 串通 PS-PL Part 5 接網路上板比對：列問題。Part 列在 [串通PS-PL-Spec/README.md](Plan/串通PS-PL-Spec/README.md)。
 - 待使用者確認(agent 自己定的，使用者還沒看)：
     - 時間處理 T3：合成腳本的 `stale_clear` 選項、答案腳本容量不夠時反覆放大、`tb_salt_conv_fc_net_common.svh` 的幾處改動。細節在舊 TODO「時間處理 → T3」。
     - 時間處理 T4：暫存器名字(`event_time_stale`、`table_decay_code`)、testbench 的「現在」怎麼走、testbench 的小函式沒收成共用檔。細節在舊 TODO「時間處理 → T4」。
@@ -34,7 +34,6 @@
 | 輸入停太久怎麼處理(三個方向還沒選) | 事件輸入 | 舊 TODO「待決事項 → 系統整合」 |
 | PS → PL → PS 的系統檢查路徑 | 串通 PS-PL | 舊 TODO「待決事項 → 系統整合」 |
 | 乘 $s_i$、argmax 的模組放 FPGA 內還是外 | 串通 PS-PL | [FC膜電位輸出.md](Concept/電路/FC膜電位輸出.md) 第 2 節 |
-| 膜電位送 PS 的轉接：字寬、打包 | 串通 PS-PL | [FC膜電位輸出.md](Concept/電路/FC膜電位輸出.md) 第 3 節 |
 | 接相機：時脈、反壓、PS 還收不收事件 | 系統整合 | 舊 TODO「待決事項 → 系統整合」 |
 | FIFO 深度(要等實際事件率) | 系統整合 | — |
 | 實際省多少功耗 | 系統整合 | — |
