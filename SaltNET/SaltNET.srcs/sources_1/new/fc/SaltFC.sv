@@ -29,7 +29,7 @@
 //     2 下一列是誰、讀位址
 //     3 管線位置 1..L:每個位置一份那一列的 y*n_col、t、t_last、過期標記
 //     4 讀出、算、寫回:權重、V̂、門檻記憶體 + DecayLookup(過期時 A = 0)+ 每行一份 NeuronUpdate
-//     5 送出、做完沒、換不換
+//     5 送出、做完沒、換不換、空了沒
 //   SaltConv 的第 3 段(下一個 o_c 碰到哪些神經元)這裡沒有:每列固定 n_col 顆,所以段號從管線位置起比 SaltConv 少一。
 //   排列規則:變數的宣告跟設定它的邏輯放在同一段;要用到的變數,設定它的那段排在前面。
 //   例外只有第 0 段的控制訊號:要等第 5 段整串算完才知道,第 1 段起就要用。
@@ -104,7 +104,10 @@ module SaltFC #(
 	output logic                                       membrane_valid,
 	output logic [OUT_NEURON_WIDTH-1:0]                membrane_row_base,    // y*n_col,這一列第 0 行的神經元編號
 	output logic [NEURONS_PER_ROW*MEMBRANE_WIDTH-1:0]  membrane_values,      // 第 x 行的 V̂_new 在第 x*w 到 (x+1)*w-1 位元;最後一列空的位置沒有意義
-	output logic [TIME_WIDTH-1:0]                      membrane_time         // 觸發這次更新的輸入事件時間
+	output logic [TIME_WIDTH-1:0]                      membrane_time,        // 觸發這次更新的輸入事件時間
+
+	// 空了:這一拍裡面沒有事件,也沒有東西正在送出(串通 PS-PL Part 3 空了port);組合邏輯,給上層判斷跑完
+	output logic                                       idle
 );
 
 	localparam integer ROW_INDEX_WIDTH     = (ROW_COUNT > 1) ? $clog2(ROW_COUNT) : 1;               // y 的位寬,也是 V̂、門檻記憶體的位址位寬
@@ -344,6 +347,18 @@ module SaltFC #(
 
 	assign compute_cycle = pipe_valid[PIPELINE_DEPTH] && !pipe_held;
 
+	// 管線位置 1..L 都沒有列:讀出的列都寫回了,位置 L 也沒有停住。空了沒(第 5 段)用
+	logic pipeline_empty;
+
+	always_comb begin
+		pipeline_empty = 1'b1;
+		for (int position = 1; position <= PIPELINE_DEPTH; position++) begin
+			if (pipe_valid[position]) begin
+				pipeline_empty = 1'b0;
+			end
+		end
+	end
+
 	// ===============================================================
 	// 4 讀出、算、寫回
 	// ===============================================================
@@ -494,7 +509,7 @@ module SaltFC #(
 	end
 
 	// ===============================================================
-	// 5 送出、做完沒、換不換
+	// 5 送出、做完沒、換不換、空了沒
 	// ===============================================================
 	// 膜電位輸出(SaltFC Part 9 膜電位輸出 spec):算的那一拍(寫回那一拍)把這一列存進一級輸出暫存器,下一拍送出。
 	// 沒有 ready,不併進 stall;停住的拍子不寫回,也不再送
@@ -644,5 +659,8 @@ module SaltFC #(
 	assign read_next_row  = !stall && next_row_available && !next_row_blocked;
 	// 下一列是新事件的第 0 列,就把那筆事件從 FIFO 拿走
 	assign take_new_event = read_next_row && next_from_fifo;
+
+	// 空了沒:FIFO 沒有事件、管線沒有列(送不出去的 fire 停在位置 L 也算有)、沒有膜電位正在送、不在清除
+	assign idle = !fifo_read_valid && pipeline_empty && !membrane_valid && !clearing;
 
 endmodule

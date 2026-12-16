@@ -71,7 +71,7 @@ proc salt_fc_stale_clear_prefix {param_set} {
 
 open_saltnet_project
 create_simset_if_missing $simset_name tb_salt_fc_stale_clear {fc/tb_salt_fc_stale_clear.sv fc/tb_salt_fc_update_lines.svh
-    fc/tb_salt_fc_membrane_check.svh}
+    fc/tb_salt_fc_membrane_check.svh fc/tb_salt_fc_idle_check.svh}
 
 run_param_sets $simset_name tb_salt_fc_stale_clear $ref_dir $param_sets salt_fc_stale_clear_generic \
     salt_fc_stale_clear_prefix

@@ -50,6 +50,7 @@
 | 輸入事件 $(\text{src},t)$ | `in_valid`、`in_ready`、`in_neuron`、`in_time` |
 | spike 輸出 $(i,t)$ | `out_valid`、`out_ready`、`out_neuron`($i=y\cdot n_{col}+x$)、`out_time` |
 | 膜電位輸出 | `membrane_valid`、`membrane_row_base`($y\cdot n_{col}$)、`membrane_values`($n_{col}\cdot w$)、`membrane_time` |
+| 空了 | `idle`(串通 PS-PL Part 3 空了port 加) |
 
 ## 驗證
 

@@ -145,5 +145,5 @@ open_saltnet_project
 # One testbench in this session
 set simset_name [string map {tb_ sim_} $tb_name]
 create_simset_if_missing $simset_name $tb_name [list fc/$tb_name.sv fc/tb_salt_fc_common.svh \
-    fc/tb_salt_fc_update_lines.svh fc/tb_salt_fc_membrane_check.svh]
+    fc/tb_salt_fc_update_lines.svh fc/tb_salt_fc_membrane_check.svh fc/tb_salt_fc_idle_check.svh]
 run_param_sets $simset_name $tb_name $ref_dir $param_sets salt_fc_generic salt_fc_prefix

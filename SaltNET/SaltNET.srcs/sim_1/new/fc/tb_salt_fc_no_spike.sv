@@ -13,6 +13,8 @@
 //     讀出的資料出來那一拍(位置 R 剛到),V̂ 寬字等於 NeuronMemory 陣列裡那一列(這一拍寫入之前),
 //     權重寬字等於權重 ROM 裡 (y, src) 那一格;(y, src) 在讀下一列那一拍記下來,照順序對。
 //     讀到還沒寫回的舊值(讀寫衝突沒擋住)時,陣列已經是新值,這一項在那一拍就抓到。
+//     idle(串通 PS-PL Part 3 空了port)的每拍比對、行為檢查,見 tb_salt_fc_idle_check.svh。
+//   樣本結束:全部輸入送完、DUT 的 idle=1。
 //   上游照 valid/ready 的規則:in_valid 拉高後資料不變,直到 in_ready=1 收走;清除期間也會拉高 in_valid。
 //   每筆樣本跑一次,開始前用 rst_n 重來(清除神經元記憶體、時間暫存器)。
 //   只用一個 initial 流程:negedge 驅動輸入、#1 等組合邏輯穩定後取樣,posedge 後 #1 依取樣結果判斷。
@@ -75,6 +77,7 @@ module tb_salt_fc_no_spike;
 	logic [OUT_NEURON_WIDTH-1:0]               membrane_row_base;
 	logic [NEURONS_PER_ROW*MEMBRANE_WIDTH-1:0] membrane_values;
 	logic [TIME_WIDTH-1:0]                     membrane_time;
+	logic                                      idle;
 
 	SaltFC #(
 		.IN_NEURONS         (IN_NEURONS),
@@ -137,6 +140,7 @@ module tb_salt_fc_no_spike;
 
 	`include "tb_salt_fc_update_lines.svh"
 	`include "tb_salt_fc_membrane_check.svh"
+	`include "tb_salt_fc_idle_check.svh"
 
 	// 讀一筆樣本;讀到 end 回傳 0
 	function automatic bit read_sample(int fd, int sample_index);
@@ -248,6 +252,8 @@ module tb_salt_fc_no_spike;
 		int  last_done_cycle     = -1;
 		int  max_cycles;
 		bit  sampled_in_handshake;
+		bit  idle_behavior_checking = 1'b0;   // 第一筆輸入被收下的下一拍起是 1
+		bit  previous_idle_quiet    = 1'b0;   // check_idle 用
 		string where;
 
 		max_cycles = 4 * (expected_cycle_count + in_count) + ROW_COUNT + 1000;
@@ -277,6 +283,7 @@ module tb_salt_fc_no_spike;
 				if (in_ready) report_error($sformatf("%s 清除期間 in_ready=1", where));
 				if (dut.fifo_read_valid) report_error($sformatf("%s 清除期間 FIFO 有事件", where));
 			end
+			check_idle(where, idle_behavior_checking, previous_idle_quiet);
 
 			if (dut.compute_cycle && first_compute_cycle < 0) first_compute_cycle = cycle;
 			// 位置 L 的列這一拍送完
@@ -295,12 +302,13 @@ module tb_salt_fc_no_spike;
 			#1;
 			cycle++;
 			if (sampled_in_handshake) begin
-				presenting = 1'b0;
+				presenting             = 1'b0;
 				in_index++;
+				idle_behavior_checking = 1'b1;
 			end
 
-			// 膜電位輸出暫存器晚 1 拍:最後一列寫回之後,下一拍才送出
-			if (in_index == in_count && !presenting && dut_idle() && !membrane_valid) break;
+			// idle 包含膜電位輸出:最後一列寫回之後,下一拍才送出,送完 idle 才是 1
+			if (in_index == in_count && !presenting && idle) break;
 			if (cycle > max_cycles) begin
 				report_error($sformatf("%s 跑了 %0d 拍還沒結束:in %0d/%0d", where, cycle, in_index, in_count));
 				break;

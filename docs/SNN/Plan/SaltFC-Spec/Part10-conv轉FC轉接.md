@@ -1,6 +1,6 @@
 # SaltFC Part 10 conv 轉 FC 轉接
 
-狀態：現行
+狀態：部分規則被後面的 Part 改過
 
 ## 範圍
 
@@ -30,6 +30,7 @@
 - port 同名直接接：
     - 輸入用 conv 輸入的名字(`in_x`、`in_y`、`in_channel`、`in_time`)，接 conv 的 `out_*`。
     - 輸出用 FC 輸出的名字(`out_neuron`、`out_time`)，接 SaltFC 的 `in_*`。
+    - 多一個輸出 `idle`：暫存器裡沒有事件(串通 PS-PL Part 3 空了port 加)。
 - 只做暫存器版(conv 輸出先存一級事件暫存器，下一拍換算)，不做成參數。跟純組合邏輯版(conv 的座標同一拍直接換算寫進 FIFO，valid、ready 原樣傳)比過：conv2 → 轉接模組 → SaltFC，訓練端形狀，兩層 $R=2,C=2$ 重疊，乘法 DSP 套 `DONT_TOUCH`，4.8 ns 布局繞線各一次(2026-11-09，斜線前是繞回、後是飽和)：
 
 | 版本 | WNS | conv2 → 暫存器 | 暫存器 → FIFO | conv2 → FIFO | 反壓 | LUT(合成後) | FF(合成後) | 每筆多幾拍 |

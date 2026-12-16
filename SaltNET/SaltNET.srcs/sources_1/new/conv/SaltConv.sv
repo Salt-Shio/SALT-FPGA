@@ -23,7 +23,7 @@
 //     3 下一個 o_c 碰到哪些神經元(CandidateGrid)
 //     4 管線位置 1..L:每個位置一份那個 o_c 的候選、t、o_c
 //     5 讀出、算、寫回:權重、門檻、掃描、NeuronMemory + DecayLookup + NeuronUpdate、掃描的判斷
-//     6 送出、做完沒、換不換
+//     6 送出、做完沒、換不換、空了沒
 //   排列規則:變數的宣告跟設定它的邏輯放在同一段;要用到的變數,設定它的那段排在前面。
 //   互相依賴的(例如 last_read_out_channel 和 read_out_channel)放同一段,宣告在段首。
 //   例外只有第 0 段的控制訊號:要等第 6 段整串算完才知道,第 1 段起就要用。
@@ -101,7 +101,10 @@ module SaltConv #(
 	output logic [OUT_X_WIDTH-1:0]       out_x,         // o_x
 	output logic [OUT_Y_WIDTH-1:0]       out_y,         // o_y
 	output logic [OUT_CHANNEL_WIDTH-1:0] out_channel,   // o_c
-	output logic [TIME_WIDTH-1:0]        out_time
+	output logic [TIME_WIDTH-1:0]        out_time,
+
+	// 空了:這一拍裡面沒有事件,也沒有東西正在送出(串通 PS-PL Part 3 空了port);組合邏輯,給上層判斷跑完
+	output logic idle
 );
 
 	// 跟 CandidateGrid 的 localparam 同一套公式,port 位寬要對上才能接
@@ -195,9 +198,12 @@ module SaltConv #(
 
 	logic next_from_fifo;      // 下一個 o_c 是 FIFO 最前面那筆事件的 o_c = 0
 	logic next_oc_available;   // 下一個 o_c 有東西可做
+	logic event_all_read;      // 事件暫存器那筆的 o_c 都送過讀位址了(空了沒用,第 6 段)
 
 	// 上一次是 OC-1:下一個是 FIFO 那筆事件的 o_c = 0;否則是同一筆事件的 o_c + 1
 	assign next_from_fifo    = (last_read_out_channel == OUT_CHANNEL_WIDTH'(OUT_CHANNELS - 1));
+	// 跟 next_from_fifo 同一條線:上一次送的是最後一個 o_c,就沒有還沒讀的 o_c(reset 後也是)
+	assign event_all_read    = next_from_fifo;
 	// 下一個 oc 可不可用看: 是不是同一筆事件的 oc + 1 (!next_from_fifo) 如果不是就看 fifo 拿不拿的了 (fifo_read_valid)
 	assign next_oc_available = !next_from_fifo || fifo_read_valid;
 
@@ -332,6 +338,18 @@ module SaltConv #(
 
 	assign compute_cycle = pipe_valid[PIPELINE_DEPTH] && !pipe_held;
 
+	// 管線位置 1..L 都沒有 o_c:事件讀出的格子都寫回了,位置 L 也沒有停住。掃描(第 5 段)跟空了沒(第 6 段)用
+	logic pipeline_empty;
+
+	always_comb begin
+		pipeline_empty = 1'b1;
+		for (int position = 1; position <= PIPELINE_DEPTH; position++) begin
+			if (pipe_valid[position]) begin
+				pipeline_empty = 1'b0;
+			end
+		end
+	end
+
 	// ===============================================================
 	// 5 讀出、算、寫回
 	// ===============================================================
@@ -372,17 +390,6 @@ module SaltConv #(
 	logic [BANK_ADDR_WIDTH-1:0] neuron_clear_addr;   // 每個 bank 的 NeuronMemory 清除位址
 
 	if (STALE_CLEAR) begin : stale_scan_control
-		logic pipeline_empty;   // 管線位置 1..L 都沒有 o_c:事件讀出的格子都寫回了,位置 L 也沒有停住
-
-		always_comb begin
-			pipeline_empty = 1'b1;
-			for (int position = 1; position <= PIPELINE_DEPTH; position++) begin
-				if (pipe_valid[position]) begin
-					pipeline_empty = 1'b0;
-				end
-			end
-		end
-
 		StaleScan #(
 			.TIME_WIDTH    (TIME_WIDTH),
 			.BANK_DEPTH    (BANK_DEPTH),
@@ -526,7 +533,7 @@ module SaltConv #(
 	end
 
 	// ===============================================================
-	// 6 送出、做完沒、換不換
+	// 6 送出、做完沒、換不換、空了沒
 	// ===============================================================
 	// fire:這一拍要挑的、挑完剩下的、剩下的存起來下一拍再挑
 	logic pending      [0:AXIS_BANK_COUNT-1][0:AXIS_BANK_COUNT-1];   // 這一拍還沒送出的 fire
@@ -668,5 +675,9 @@ module SaltConv #(
 	assign read_next_oc   = !stall && next_oc_available && !next_oc_blocked;
 	// 下一個 o_c 是新事件的 o_c = 0,就把那筆事件從 FIFO 拿走
 	assign take_new_event = read_next_oc && next_from_fifo;
+
+	// 空了沒:FIFO 沒有事件、事件暫存器的 o_c 都讀過了(掃描會在一筆事件讀到一半時擋住,等管線空才掃)、
+	// 管線沒有 o_c(送不出去的 fire 停在位置 L 也算有)、不在清除、不在掃描
+	assign idle = !fifo_read_valid && event_all_read && pipeline_empty && !clearing && !scan_hold;
 
 endmodule

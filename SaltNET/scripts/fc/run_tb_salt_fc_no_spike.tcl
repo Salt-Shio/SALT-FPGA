@@ -83,6 +83,6 @@ proc salt_fc_prefix {param_set} {
 
 open_saltnet_project
 create_simset_if_missing $simset_name tb_salt_fc_no_spike {fc/tb_salt_fc_no_spike.sv fc/tb_salt_fc_update_lines.svh
-    fc/tb_salt_fc_membrane_check.svh}
+    fc/tb_salt_fc_membrane_check.svh fc/tb_salt_fc_idle_check.svh}
 
 run_param_sets $simset_name tb_salt_fc_no_spike $ref_dir $param_sets salt_fc_generic salt_fc_prefix

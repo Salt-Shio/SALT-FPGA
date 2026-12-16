@@ -8,6 +8,8 @@
 //     out_valid=1 時 out_neuron、out_time 等於清單第一筆的 src、t(下游不收的拍子也比,值不能變);
 //     in_ready = 清單是空的,或下游這一拍收(寫在 SaltFC Part 10 conv 轉 FC 轉接 spec 的規則);
 //     in_ready、out_valid 不是 X。
+//     idle(串通 PS-PL Part 3 空了port):每拍比對跟 !dut.event_valid 相同;行為檢查(第一筆輸入被收下的下一拍起)
+//     idle=1 的那一拍 out_valid=0,上一拍 idle=1 而且沒收新事件,這一拍 idle 還要是 1。
 //   清單就是事件的順序:掉資料、重複送、順序錯、換算錯都會在某一拍對不上。全部送完、清單空了之後再跑 3 拍,不能多送。
 //   只用一個 initial 流程:negedge 驅動輸入、#1 取樣檢查,posedge 後 #1 照這一拍的交握更新清單。
 //
@@ -49,6 +51,7 @@
 	logic                        out_ready;
 	logic [OUT_NEURON_WIDTH-1:0] out_neuron;
 	logic [TIME_WIDTH-1:0]       out_time;
+	logic                        idle;
 
 	ConvToFCAdapter #(
 		.IN_CHANNELS(IN_CHANNELS),
@@ -109,6 +112,26 @@
 	int next_event = 0;   // 下一筆要送進去的事件編號
 	bit holding    = 0;   // 上一拍送出的那筆沒被收下,這一拍要維持
 
+	// idle 的檢查(檔頭)
+	bit idle_behavior_checking = 0;   // 第一筆輸入被收下的下一拍起是 1
+	bit previous_idle_quiet    = 0;   // 上一拍在行為檢查範圍內、idle=1、沒收新事件
+
+	task automatic check_idle(string where);
+		if ($isunknown(idle)) begin
+			report_error($sformatf("%s idle 是 X", where));
+			previous_idle_quiet = 1'b0;
+			return;
+		end
+		if (idle != !dut.event_valid) begin
+			report_error($sformatf("%s idle=%0d,暫存器 event_valid=%0d", where, idle, dut.event_valid));
+		end
+		if (idle_behavior_checking) begin
+			if (idle && out_valid) report_error($sformatf("%s idle=1 這一拍 out_valid=1", where));
+			if (previous_idle_quiet && !idle) report_error($sformatf("%s 上一拍 idle=1 而且沒收新事件,這一拍 idle=0", where));
+		end
+		previous_idle_quiet = idle_behavior_checking && idle && !(in_valid && in_ready);
+	endtask
+
 	task automatic apply_reset();
 		@(negedge clk);
 		rst_n     = 1'b0;
@@ -164,6 +187,7 @@
 			report_error($sformatf("%s in_ready:expected=%b actual=%b(還沒送出去的 %0d 筆,out_ready=%b)", where,
 			                       pending_events.size() == 0 || out_ready, in_ready, pending_events.size(), out_ready));
 		end
+		check_idle(where);
 		input_taken  = in_valid && in_ready;
 		output_taken = out_valid && out_ready;
 
@@ -177,6 +201,7 @@
 		if (input_taken) begin
 			pending_events.push_back(next_event);
 			next_event++;
+			idle_behavior_checking = 1'b1;
 		end
 		holding = in_valid && !input_taken;
 		cycle_count++;

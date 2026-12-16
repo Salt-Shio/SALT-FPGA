@@ -51,6 +51,7 @@
 | 「現在」 | `current_time`(時間處理 T2 現在 加，`STALE_CLEAR = 0` 時沒用到) |
 | 輸入事件 | `in_valid`、`in_ready`、`in_x`、`in_y`、`in_channel`、`in_time` |
 | 輸出事件 | `out_valid`、`out_ready`、`out_x`($o_x$)、`out_y`($o_y$)、`out_channel`($o_c$)、`out_time` |
+| 空了 | `idle`(串通 PS-PL Part 3 空了port 加) |
 
 - 輸入順序：
     - 上游保證事件照時間非遞減送達。

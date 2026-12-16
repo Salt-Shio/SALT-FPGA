@@ -15,7 +15,11 @@
 //   門檻 − Δt_max(門檻 = 2^(TIME_WIDTH-1)),不成立時答案不保證,報「前提不成立」。最大值印在 latency 行的 max_lag。
 //   reset 之後 in_ready 不是 X;清除:conv1 清除期間 in_ready=0,conv2 清除期間 conv1 的輸出不能被收,
 //   SaltFC 清除期間轉接模組的輸出不能被收。
-//   樣本結束(全部輸入送完、整條空下來、兩層的掃描也做完,再多跑 END_CYCLES 拍,看有沒有多寫、多送):
+//   idle(串通 PS-PL Part 3 空了port)每一拍查兩種:
+//     每拍比對:跟 testbench 自己的判斷 net_idle() && !update_done 相同。
+//     行為檢查(這筆樣本第一筆輸入被收下的下一拍起;reset 後掃描第 0 格時 idle 會 1 → 0 → 1,不查):
+//       idle=1 的那一拍不能送出更新;上一拍 idle=1 而且沒收新事件,這一拍 idle 還要是 1。
+//   樣本結束(全部輸入送完、DUT 的 idle=1,再多跑 END_CYCLES 拍,看有沒有多寫、多送):
 //     三個介面的筆數、每個 bank 的更新筆數、FC 的更新筆數都要等於答案;
 //     兩層 conv 每顆神經元的 (V̂, t_last),直接從各自 NeuronMemory 的記憶體內容讀出來比。
 //     CLEAR_RULE_IN_STATE = 1 時答案的狀態行多一欄 clear_rule(掃描可能把這格清成全 0):
@@ -28,7 +32,7 @@
 //   拍數(只量不比,印在 log 的 latency 行):
 //     拍數從 reset 釋放後第一個 posedge 之前那一拍算 0,「第 n 拍」指第 n 個 posedge 之前取樣的那一拍。
 //     last_in   最後一筆輸入被收下的那一拍
-//     done      整條最後還有東西在處理的那一拍(之後各層的管線、FIFO、轉接模組的暫存器都空)
+//     done      整條最後還有東西在處理的那一拍(之後 idle=1:各層都空,更新也送完)
 //     in_blocked:上游要送、conv1 不收的拍數(不含清除期間);conv1_blocked、conv2_blocked、fc_in_blocked:
 //     conv1 → conv2、conv2 → 轉接模組、轉接模組 → SaltFC 有東西要送、下一級不收的拍數。
 //
@@ -128,6 +132,7 @@
 	logic [FC_OUT_NEURONS*FC_MEMBRANE_WIDTH-1:0] membranes;
 	logic                                        update_done;
 	logic [TIME_WIDTH-1:0]                       update_time;
+	logic                                        idle;
 
 	SaltConvFCNet #(
 		.IN_CHANNELS             (IN_CHANNELS),
@@ -430,14 +435,16 @@
 	// ---------------------------------------------------------------
 	// 每一拍的檢查
 	// ---------------------------------------------------------------
-	// 整條空下來:三層的管線裡沒有東西、FIFO 沒有事件、轉接模組的暫存器空的、FC 沒有膜電位要送、都不在清除、
-	// 兩層 conv 都沒在掃描(scan_hold 放開時「現在」到了的刻度都掃完了;STALE_CLEAR = 0 時固定 0)
+	// 整條空下來:三層的管線裡沒有東西、FIFO 沒有事件、兩層 conv 事件暫存器的 o_c 都讀過了(掃描會在一筆事件
+	// 讀到一半時擋住,等管線空才掃;串通 PS-PL Part 3 空了port 加)、轉接模組的暫存器空的、FC 沒有膜電位要送、
+	// 都不在清除、兩層 conv 都沒在掃描(scan_hold 放開時「現在」到了的刻度都掃完了;STALE_CLEAR = 0 時固定 0)
 	function automatic bit net_idle();
 		for (int position = 1; position <= PIPELINE_DEPTH; position++) begin
 			if (dut.conv1.pipe_valid[position] || dut.conv2.pipe_valid[position] || dut.fc.pipe_valid[position])
 				return 1'b0;
 		end
 		return !dut.conv1.fifo_read_valid && !dut.conv2.fifo_read_valid && !dut.fc.fifo_read_valid
+		       && dut.conv1.event_all_read && dut.conv2.event_all_read
 		       && !dut.conv_to_fc.event_valid && !dut.fc.membrane_valid
 		       && !dut.conv1.clearing && !dut.conv2.clearing && !dut.fc.clearing
 		       && !dut.conv1.scan_hold && !dut.conv2.scan_hold;
@@ -552,6 +559,24 @@
 		update_index++;
 	endtask
 
+	// idle 的兩種檢查(檔頭)。previous_quiet:上一拍在行為檢查範圍內、idle=1、沒收新事件,呼叫完更新成這一拍
+	task automatic check_idle(string where, bit behavior_checking, ref bit previous_quiet);
+		bit expected_idle = net_idle() && !update_done;
+		if ($isunknown(idle)) begin
+			report_error($sformatf("%s idle 是 X", where));
+			previous_quiet = 1'b0;
+			return;
+		end
+		if (idle != expected_idle) begin
+			report_error($sformatf("%s idle=%0d,testbench 判斷是 %0d", where, idle, expected_idle));
+		end
+		if (behavior_checking) begin
+			if (idle && update_done) report_error($sformatf("%s idle=1 這一拍還在送出更新", where));
+			if (previous_quiet && !idle) report_error($sformatf("%s 上一拍 idle=1 而且沒收新事件,這一拍 idle=0", where));
+		end
+		previous_quiet = behavior_checking && idle && !(in_valid && in_ready);
+	endtask
+
 	// 掃描的前提(conv/StaleScan 檔頭):掃描清掉一格時,不能還有事件會在 Δt_max 內碰到它,
 	// 所以「現在」減掉還沒處理的最舊事件時間要小於 門檻 − Δt_max。時間不倒退,越下游的事件越舊,照這個順序找最舊的:
 	// conv2 這筆事件還沒讀完的 o_c、conv2 FIFO 最前面、conv1 送不出去的 spike、conv1 這筆事件還沒讀完的 o_c、conv1 FIFO 最前面
@@ -605,6 +630,8 @@
 		int  fc_in_blocked = 0;
 		int  max_lag       = 0;   // check_pending_lag 量到的最大值
 		bit  sampled_in_handshake;
+		bit  idle_behavior_checking = 1'b0;   // 第一筆輸入被收下的下一拍起是 1
+		bit  previous_idle_quiet    = 1'b0;   // check_idle 用
 		string where;
 
 		// 一筆事件最多 OC 個 o_c、每個 o_c 最多 M×M 拍;FC 一筆事件最多 n_row 列、每列最多 1 拍(不 fire)。
@@ -645,6 +672,7 @@
 			check_writes(where);
 			check_fc_update(where, update_index);
 			check_pending_lag(where, max_lag);
+			check_idle(where, idle_behavior_checking, previous_idle_quiet);
 
 			if (in_valid && !in_ready && !dut.conv1.clearing) in_blocked++;
 			if (dut.conv1_out_valid && !dut.conv1_out_ready) conv1_blocked++;
@@ -658,11 +686,12 @@
 			#1;
 			cycle++;
 			if (sampled_in_handshake) begin
-				presenting = 1'b0;
+				presenting             = 1'b0;
 				in_index++;
+				idle_behavior_checking = 1'b1;
 			end
 
-			if (tail_left < 0 && in_index == in_count && !presenting && net_idle()) begin
+			if (tail_left < 0 && in_index == in_count && !presenting && idle) begin
 				done_cycle = cycle - 1;
 				tail_left  = END_CYCLES;
 			end

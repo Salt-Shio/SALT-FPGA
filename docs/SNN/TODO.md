@@ -5,7 +5,14 @@
 
 ## 現在
 
-- 串通 PS-PL Part 3 空了port：寫 spec。Part 列在 [串通PS-PL-Spec/README.md](Plan/串通PS-PL-Spec/README.md)。
+- 串通 PS-PL Part 3 空了port：實作、驗證、合成、Record 都做了，待使用者確認完成([Part3-空了port.md](Plan/串通PS-PL-Spec/Part3-空了port.md))。小項：
+    - `SaltConv`、`ConvToFCAdapter`、`SaltFC` 加 `idle`，`SaltConv` 的 `pipeline_empty` 搬到第 4 段共用、加 `event_all_read`。
+    - `SaltConvFCNet` 加第 6 段「空了」。
+    - 6 份 testbench 宣告 `idle`，加每拍比對、行為檢查，樣本結束改看 `idle`。
+    - 6 份 testbench 腳本的全部參數組 ALL PASS。
+    - 12 項反向測試：拿掉「不在掃描」那項沒抓到(見「沒測到的」)，其他都 FAIL，跑完還原。
+    - 合成：繞回、飽和兩版，開 `stale_clear`，4.8 ns，改前改後比資源、WNS。
+    - 寫 Record。
 - 待使用者確認(agent 自己定的，使用者還沒看)：
     - 時間處理 T3：合成腳本的 `stale_clear` 選項、答案腳本容量不夠時反覆放大、`tb_salt_conv_fc_net_common.svh` 的幾處改動。細節在舊 TODO「時間處理 → T3」。
     - 時間處理 T4：暫存器名字(`event_time_stale`、`table_decay_code`)、testbench 的「現在」怎麼走、testbench 的小函式沒收成共用檔。細節在舊 TODO「時間處理 → T4」。
@@ -22,6 +29,7 @@
 | 事件特別密或特別稀的樣本：只用 test 前 10 筆 | SaltFC Part 11 |
 | 時間戳記繞回只用 `TIME_WIDTH = 11` 測過，16 位元的整條網路沒跑到繞回 | 時間處理 T3 |
 | 播放器的 $t$ 跨過 34 位元繞回：N-MNIST 碰不到 | 串通 PS-PL Part 1 播放器 |
+| conv 的 `idle` 拿掉「不在掃描」沒有測試抓得到：只剩掃描在忙的情況(只有 1 個 o_c 的 conv、conv2 要掃的格子比 conv1 多)目前的參數碰不到 | 串通 PS-PL Part 3 空了port |
 
 - 整條網路層級的補測(人工參數逼出繞回、其他管線設定)：使用者決定先不補(2026-11-14)。
 

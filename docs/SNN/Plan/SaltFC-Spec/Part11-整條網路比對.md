@@ -1,6 +1,6 @@
 # SaltFC Part 11 整條網路比對
 
-狀態：現行
+狀態：部分規則被後面的 Part 改過
 
 ## 範圍
 
@@ -39,6 +39,7 @@
 - 檔案：
     - `SaltNET/SaltNET.srcs/sources_1/new/net/SaltConvFCNet.sv`，照事件流程分 5 段(conv1、conv2、轉接、FC、膜電位暫存器)。
     - 時間處理 T2 現在 起第 1 段是「conv1、現在」。
+    - 串通 PS-PL Part 3 空了port 起加第 6 段「空了」：輸出 `idle` = 四個模組的 `idle` AND `!update_done`(串通 PS-PL Part 3 空了port 加)。
 - conv2 輸出形狀、FC 的 $n_{in}$、層間位寬都在頂層推出來。
 - SaltFC 固定 `SPIKE_OUTPUT = 0`、`MEMBRANE_OUTPUT = 1`、`SHARED_THRESHOLD = 0`。
     - spike 輸出不接、`out_ready` 接 1。

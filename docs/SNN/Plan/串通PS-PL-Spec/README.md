@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | 1 | 播放器 | 從輸入 BRAM 讀事件，照 $(t_i - t_0)\times k$ 送出，網路收不下就等。模擬驗證 | [Part1-播放器.md](Part1-播放器.md) | [Part1-播放器.md](../../Records/串通PS-PL-Record/Part1-播放器.md) |
 | 2 | 傳輸上板 | block design(GPIO、輸入 BRAM、DMA)、u-dma-buf、PS 的 C 程式、app bundle。不接網路，播放器送出的事件直接經 DMA 送回，上板確認跟寫進去的相同 | [Part2-傳輸上板.md](Part2-傳輸上板.md) | [Part2-傳輸上板.md](../../Records/串通PS-PL-Record/Part2-傳輸上板.md) |
-| 3 | 空了port | `SaltConv`、`SaltFC`、`ConvToFCAdapter` 加「空了」的 port，`SaltConvFCNet` 合起來。模擬時每一拍跟 testbench 的 `net_idle()` 比 | — | — |
+| 3 | 空了port | `SaltConv`、`SaltFC`、`ConvToFCAdapter` 加「空了」的 port `idle`，`SaltConvFCNet` 合起來。模擬時每拍跟 testbench 的判斷比，加行為檢查 | [Part3-空了port.md](Part3-空了port.md) | [Part3-空了port.md](../../Records/串通PS-PL-Record/Part3-空了port.md) |
 | 4 | 結果送出 | `update_done` 打包成 32 byte → FIFO → AXI-Stream、丟筆計數、帶 TLAST 的結尾。模擬驗證 | — | — |
 | 5 | 接網路上板比對 | 接上 `MicrosecondToMillisecond` 跟網路，PC 產生輸入檔、答案檔，PS 比對 10 筆，繞回、飽和兩版各跑一次 | — | — |
 
@@ -87,15 +87,13 @@ SaltConvFCNet ──每次 FC 更新──▶ FIFO ──▶ AXI DMA ──▶ D
 
 ### 判斷跑完
 
-- 每個模組開一個「空了」的 port，性質是 debug 用。條件照 testbench 的 `net_idle()`：
-    - conv1、conv2：FIFO 沒事件、管線每一級都沒東西(要送的 spike 停在最後一級，也包含在內)、不在清除、不在掃描。
-    - 轉接模組：暫存器裡沒有事件。
-    - FC：FIFO 沒事件、管線每一級都沒東西、沒有膜電位要送、不在清除。
-    - 膜電位暫存器：最後一次 `update_done` 比 FC 晚 1 拍，頂層看到全空後再多等 1 拍。
-- 頂層把這些 AND 起來，加上「事件都送完了」，就是這筆樣本跑完。
-- 理由：testbench 看得到網路內部，上板看不到。固定等一段時間要估最壞拍數，估錯會漏。
+- 頂層把 `SaltConvFCNet` 的 `idle`(串通 PS-PL Part 3 空了port)跟「事件都送完了」AND 起來，就是這筆樣本跑完。
+- 「事件都送完了」：帶 last 標記的那筆事件被 conv1 收下。
+    - 播放器的 `out_last` 放進 `MicrosecondToMillisecond` 的 payload，跟著事件一級一級往後推。頂層在 conv1 收下帶 last 的那筆時設一個暫存器，`rst_n` 時清 0。
+    - 跟 testbench 的定義相同：`in_index == in_count`，最後一筆被網路收下。
+    - 不用播放器的 `send_done`：它在最後一筆被 µs 換 ms 收下的下一拍就變 1，事件還在 µs 換 ms 的暫存器裡(輸入暫存器加 3 級乘積暫存器)。這時網路是空的，會判成跑完。
+    - 不把 `send_done` 延後固定拍數：conv1 的 `in_ready = 0` 時 µs 換 ms 整條停住，事件在裡面待幾拍不固定。
 - 跑完多送一筆帶 TLAST 的結尾，放更新次數、丟筆數。DMA 要收到 TLAST 才結束這次傳輸。
-- 改到 `SaltConv`、`SaltFC`、`ConvToFCAdapter`、`SaltConvFCNet` 的 port，照 workflow 1.3 在原本的 spec 標「改」。
 
 ### 比對
 

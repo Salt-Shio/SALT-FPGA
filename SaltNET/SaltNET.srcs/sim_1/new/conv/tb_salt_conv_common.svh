@@ -14,6 +14,11 @@
 //       (o_c, c) 由 testbench 在送讀位址那一拍記下來,照順序對。
 //       只比最後結果時,讀錯資料但結果剛好對(例如讀到 X、飽和判斷剛好算出會 fire 的值)會漏掉,這一項在讀錯的那一拍就抓到。
 //     上游照 valid/ready 的規則:in_valid 拉高後資料不變,直到 in_ready=1 收走;清除期間也會拉高 in_valid。
+//     idle(串通 PS-PL Part 3 空了port)每一拍查兩種:
+//       每拍比對:跟 testbench 自己的判斷 dut_idle() 相同。
+//       行為檢查(這筆樣本第一筆輸入被收下的下一拍起):idle=1 的那一拍 out_valid=0;
+//       上一拍 idle=1 而且沒收新事件,這一拍 idle 還要是 1。
+//   樣本結束:全部輸入送完、DUT 的 idle=1。
 //   每筆樣本跑一次,開始前用 rst_n 重來(清除神經元記憶體)。
 //   只用一個 initial 流程:negedge 驅動輸入、#1 等組合邏輯穩定後取樣,posedge 後 #1 依取樣結果判斷。
 //
@@ -120,6 +125,7 @@
 	logic [OUT_Y_WIDTH-1:0]       out_y;
 	logic [OUT_CHANNEL_WIDTH-1:0] out_channel;
 	logic [TIME_WIDTH-1:0]        out_time;
+	logic                         idle;
 
 	SaltConv #(
 		.X_WIDTH            (X_WIDTH),
@@ -293,10 +299,27 @@
 		return dut.pipe_valid[READ_LATENCY] && !dut.pipe_held;
 	endfunction
 
-	// SaltConv 整個空下來:管線裡沒有 o_c,FIFO 也沒有事件
+	// SaltConv 整個空下來:管線裡沒有 o_c,FIFO 也沒有事件,事件暫存器的 o_c 都讀過了(串通 PS-PL Part 3 空了port 加)
 	function automatic bit dut_idle();
-		return !pipe_occupied(1, PIPELINE_DEPTH) && !dut.fifo_read_valid && !dut.clearing;
+		return !pipe_occupied(1, PIPELINE_DEPTH) && !dut.fifo_read_valid && dut.event_all_read && !dut.clearing;
 	endfunction
+
+	// idle 的兩種檢查(檔頭)。previous_quiet:上一拍在行為檢查範圍內、idle=1、沒收新事件,呼叫完更新成這一拍
+	task automatic check_idle(string where, bit behavior_checking, ref bit previous_quiet);
+		if ($isunknown(idle)) begin
+			report_error($sformatf("%s idle 是 X", where));
+			previous_quiet = 1'b0;
+			return;
+		end
+		if (idle != dut_idle()) begin
+			report_error($sformatf("%s idle=%0d,testbench 判斷是 %0d", where, idle, dut_idle()));
+		end
+		if (behavior_checking) begin
+			if (idle && out_valid) report_error($sformatf("%s idle=1 這一拍 out_valid=1", where));
+			if (previous_quiet && !idle) report_error($sformatf("%s 上一拍 idle=1 而且沒收新事件,這一拍 idle=0", where));
+		end
+		previous_quiet = behavior_checking && idle && !(in_valid && in_ready);
+	endtask
 
 	// 這一拍還沒送出的 fire 數(算的那一拍是剛算出的 s && valid,之後是 bitmask)
 	function automatic int pending_fire_count();
@@ -369,6 +392,8 @@
 		logic [TIME_WIDTH-1:0]        previous_time;
 		logic sampled_out_valid, flipped_out_valid;
 		bit   sampled_in_handshake, sampled_out_handshake;
+		bit   idle_behavior_checking = 1'b0;   // 第一筆輸入被收下的下一拍起是 1
+		bit   previous_idle_quiet    = 1'b0;   // check_idle 用
 		string where;
 
 		max_cycles = 20 * (expected_cycle_count + in_count) + BANK_DEPTH + 10000;
@@ -412,6 +437,7 @@
 				if (dut.fifo_read_valid) report_error($sformatf("%s 清除期間 FIFO 有事件", where));
 				if (in_valid) cover_count[COVER_VALID_DURING_CLEARING]++;
 			end
+			check_idle(where, idle_behavior_checking, previous_idle_quiet);
 			if (previous_stalled) begin
 				if (!out_valid) begin
 					report_error($sformatf("%s 上一拍送不出去,這一拍 out_valid=0", where));
@@ -475,12 +501,13 @@
 			#1;
 			cycle++;
 			if (sampled_in_handshake) begin
-				presenting = 1'b0;
+				presenting             = 1'b0;
 				in_index++;
 				input_taken();
+				idle_behavior_checking = 1'b1;
 			end
 
-			if (in_index == in_count && !presenting && dut_idle()) break;
+			if (in_index == in_count && !presenting && idle) break;
 			if (cycle > max_cycles) begin
 				report_error($sformatf("%s 跑了 %0d 拍還沒結束:in %0d/%0d out %0d/%0d", where, cycle, in_index,
 				                       in_count, out_index, out_count));

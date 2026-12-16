@@ -15,7 +15,7 @@
 //
 //   檔案照一筆事件的流程由上往下排:
 //     1 事件進來:事件暫存器、給 conv 的 ready
-//     2 換算、送出
+//     2 換算、送出、空了沒
 //   排列規則:變數的宣告跟設定它的邏輯放在同一段;要用到的變數,設定它的那段排在前面。
 //////////////////////////////////////////////////////////////////////////////////
 
@@ -50,7 +50,10 @@ module ConvToFCAdapter #(
 	output logic                        out_valid,
 	input  logic                        out_ready,
 	output logic [OUT_NEURON_WIDTH-1:0] out_neuron,   // src
-	output logic [TIME_WIDTH-1:0]       out_time
+	output logic [TIME_WIDTH-1:0]       out_time,
+
+	// 空了:這一拍暫存器裡沒有事件(串通 PS-PL Part 3 空了port);組合邏輯,給上層判斷跑完
+	output logic                        idle
 );
 
 	// ===============================================================
@@ -84,12 +87,14 @@ module ConvToFCAdapter #(
 	end
 
 	// ===============================================================
-	// 2 換算、送出
+	// 2 換算、送出、空了沒
 	// ===============================================================
 	localparam integer PLANE_SIZE = IN_ROWS * IN_COLS;   // H_out*W_out
 
 	assign out_valid  = event_valid;
 	assign out_neuron = OUT_NEURON_WIDTH'(event_channel * PLANE_SIZE + event_y * IN_COLS + event_x);
 	assign out_time   = event_time;
+
+	assign idle = !event_valid;
 
 endmodule

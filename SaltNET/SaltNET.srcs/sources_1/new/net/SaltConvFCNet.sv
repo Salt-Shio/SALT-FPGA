@@ -22,6 +22,7 @@
 //     3 conv2 → FC 轉接
 //     4 FC
 //     5 膜電位暫存器
+//     6 空了沒:四個模組都空,而且這一拍沒有送出更新(串通 PS-PL Part 3 空了port)
 //////////////////////////////////////////////////////////////////////////////////
 
 module SaltConvFCNet #(
@@ -111,7 +112,10 @@ module SaltConvFCNet #(
 	// 網路輸出:輸出層每顆最新的 V̂(FCMembraneRegister)
 	output logic [FC_OUT_NEURONS*FC_MEMBRANE_WIDTH-1:0] membranes,     // 第 i 顆的 V̂ 在第 i*w 到 (i+1)*w-1 位元
 	output logic                                        update_done,   // 這一拍 membranes 全是同一筆事件更新完的值
-	output logic [TIME_WIDTH-1:0]                       update_time    // 那筆事件的 t;update_done=1 那一拍才有意義
+	output logic [TIME_WIDTH-1:0]                       update_time,   // 那筆事件的 t;update_done=1 那一拍才有意義
+
+	// 空了:這一拍網路裡沒有事件,也沒有東西正在送出,之前的更新都已經送完;組合邏輯,給上層判斷跑完
+	output logic                                        idle
 );
 
 	// ===============================================================
@@ -135,6 +139,7 @@ module SaltConvFCNet #(
 	logic [CONV1_Y_WIDTH-1:0]       conv1_out_y;
 	logic [CONV1_CHANNEL_WIDTH-1:0] conv1_out_channel;
 	logic [TIME_WIDTH-1:0]          conv1_out_time;
+	logic                           conv1_idle;
 
 	SaltConv #(
 		.X_WIDTH            (IN_X_WIDTH),
@@ -179,7 +184,8 @@ module SaltConvFCNet #(
 		.out_x       (conv1_out_x),
 		.out_y       (conv1_out_y),
 		.out_channel (conv1_out_channel),
-		.out_time    (conv1_out_time)
+		.out_time    (conv1_out_time),
+		.idle        (conv1_idle)
 	);
 
 	// ===============================================================
@@ -191,6 +197,7 @@ module SaltConvFCNet #(
 	logic [CONV2_Y_WIDTH-1:0]       conv2_out_y;
 	logic [CONV2_CHANNEL_WIDTH-1:0] conv2_out_channel;
 	logic [TIME_WIDTH-1:0]          conv2_out_time;
+	logic                           conv2_idle;
 
 	SaltConv #(
 		.X_WIDTH            (CONV1_X_WIDTH),
@@ -235,7 +242,8 @@ module SaltConvFCNet #(
 		.out_x       (conv2_out_x),
 		.out_y       (conv2_out_y),
 		.out_channel (conv2_out_channel),
-		.out_time    (conv2_out_time)
+		.out_time    (conv2_out_time),
+		.idle        (conv2_idle)
 	);
 
 	// ===============================================================
@@ -245,6 +253,7 @@ module SaltConvFCNet #(
 	logic                          fc_in_ready;
 	logic [FC_IN_NEURON_WIDTH-1:0] fc_in_neuron;   // src
 	logic [TIME_WIDTH-1:0]         fc_in_time;
+	logic                          conv_to_fc_idle;
 
 	ConvToFCAdapter #(
 		.IN_CHANNELS(CONV2_OUT_CHANNELS),
@@ -263,7 +272,8 @@ module SaltConvFCNet #(
 		.out_valid (fc_in_valid),
 		.out_ready (fc_in_ready),
 		.out_neuron(fc_in_neuron),
-		.out_time  (fc_in_time)
+		.out_time  (fc_in_time),
+		.idle      (conv_to_fc_idle)
 	);
 
 	// ===============================================================
@@ -273,6 +283,7 @@ module SaltConvFCNet #(
 	logic [FC_OUT_NEURON_WIDTH-1:0]                  membrane_row_base;
 	logic [FC_NEURONS_PER_ROW*FC_MEMBRANE_WIDTH-1:0] membrane_values;
 	logic [TIME_WIDTH-1:0]                           membrane_time;
+	logic                                            fc_idle;
 
 	// 輸出層不 fire:spike 輸出固定 0,不接;沒有門檻檔(SPIKE_OUTPUT = 0 時 SaltFC 不讀 THRESHOLD_FILE)
 	SaltFC #(
@@ -312,7 +323,8 @@ module SaltConvFCNet #(
 		.membrane_valid   (membrane_valid),
 		.membrane_row_base(membrane_row_base),
 		.membrane_values  (membrane_values),
-		.membrane_time    (membrane_time)
+		.membrane_time    (membrane_time),
+		.idle             (fc_idle)
 	);
 
 	// ===============================================================
@@ -334,5 +346,11 @@ module SaltConvFCNet #(
 		.update_done      (update_done),
 		.update_time      (update_time)
 	);
+
+	// ===============================================================
+	// 6 空了沒
+	// ===============================================================
+	// update_done 比 FC 最後一次送膜電位晚 1 拍:這一拍還在送更新就不算空,idle=1 時之前的更新都已經送完
+	assign idle = conv1_idle && conv2_idle && conv_to_fc_idle && fc_idle && !update_done;
 
 endmodule
