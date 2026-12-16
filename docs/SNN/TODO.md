@@ -5,14 +5,7 @@
 
 ## 現在
 
-- 串通 PS-PL Part 3 空了port：實作、驗證、合成、Record 都做了，待使用者確認完成([Part3-空了port.md](Plan/串通PS-PL-Spec/Part3-空了port.md))。小項：
-    - `SaltConv`、`ConvToFCAdapter`、`SaltFC` 加 `idle`，`SaltConv` 的 `pipeline_empty` 搬到第 4 段共用、加 `event_all_read`。
-    - `SaltConvFCNet` 加第 6 段「空了」。
-    - 6 份 testbench 宣告 `idle`，加每拍比對、行為檢查，樣本結束改看 `idle`。
-    - 6 份 testbench 腳本的全部參數組 ALL PASS。
-    - 12 項反向測試：拿掉「不在掃描」那項沒抓到(見「沒測到的」)，其他都 FAIL，跑完還原。
-    - 合成：繞回、飽和兩版，開 `stale_clear`，4.8 ns，改前改後比資源、WNS。
-    - 寫 Record。
+- 串通 PS-PL Part 4 結果送出：8 項談完，spec 補完實作規則、驗證，待使用者確認([Part4-結果送出.md](Plan/串通PS-PL-Spec/Part4-結果送出.md))。
 - 待使用者確認(agent 自己定的，使用者還沒看)：
     - 時間處理 T3：合成腳本的 `stale_clear` 選項、答案腳本容量不夠時反覆放大、`tb_salt_conv_fc_net_common.svh` 的幾處改動。細節在舊 TODO「時間處理 → T3」。
     - 時間處理 T4：暫存器名字(`event_time_stale`、`table_decay_code`)、testbench 的「現在」怎麼走、testbench 的小函式沒收成共用檔。細節在舊 TODO「時間處理 → T4」。

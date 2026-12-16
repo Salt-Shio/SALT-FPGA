@@ -7,8 +7,8 @@
 | 1 | 播放器 | 從輸入 BRAM 讀事件，照 $(t_i - t_0)\times k$ 送出，網路收不下就等。模擬驗證 | [Part1-播放器.md](Part1-播放器.md) | [Part1-播放器.md](../../Records/串通PS-PL-Record/Part1-播放器.md) |
 | 2 | 傳輸上板 | block design(GPIO、輸入 BRAM、DMA)、u-dma-buf、PS 的 C 程式、app bundle。不接網路，播放器送出的事件直接經 DMA 送回，上板確認跟寫進去的相同 | [Part2-傳輸上板.md](Part2-傳輸上板.md) | [Part2-傳輸上板.md](../../Records/串通PS-PL-Record/Part2-傳輸上板.md) |
 | 3 | 空了port | `SaltConv`、`SaltFC`、`ConvToFCAdapter` 加「空了」的 port `idle`，`SaltConvFCNet` 合起來。模擬時每拍跟 testbench 的判斷比，加行為檢查 | [Part3-空了port.md](Part3-空了port.md) | [Part3-空了port.md](../../Records/串通PS-PL-Record/Part3-空了port.md) |
-| 4 | 結果送出 | `update_done` 打包成 32 byte → FIFO → AXI-Stream、丟筆計數、帶 TLAST 的結尾。模擬驗證 | — | — |
-| 5 | 接網路上板比對 | 接上 `MicrosecondToMillisecond` 跟網路，PC 產生輸入檔、答案檔，PS 比對 10 筆，繞回、飽和兩版各跑一次 | — | — |
+| 4 | 結果送出 | `update_done` 打包成 32 byte → FIFO → AXI-Stream、丟筆計數、帶 TLAST 的結尾。模擬驗證 | [Part4-結果送出.md](Part4-結果送出.md) | — |
+| 5 | 接網路上板比對 | 接上 `MicrosecondToMillisecond` 跟網路，上板前先整串模擬(`EventPlayer` → `MicrosecondToMillisecond` → 網路 → `ResultSender`，含 DMA 隨機擋到丟筆)，PC 產生輸入檔、答案檔，PS 比對 10 筆，繞回、飽和兩版各跑一次 | — | — |
 
 - Part 2 不接網路：上板出錯時分得出是傳輸還是網路的問題。
 - µs 換 ms 已經做好、測過(時間處理 T1 µs 換 ms)，不另開 Part，在 Part 5 接上。
@@ -66,24 +66,6 @@ SaltConvFCNet ──每次 FC 更新──▶ FIFO ──▶ AXI DMA ──▶ D
 - 時間處理 T3 conv 掃描的落後前提不會碰到：
     - 前提：「現在」減掉還沒處理完的最舊事件時間 $< 2^{W-1} - 75$ ms，$W = 16$ 時是 32,693 ms。
     - 一筆樣本從頭到尾只有 124~307 ms，整筆塞進去也不超過。
-
-### 拿回什麼
-
-- 每次 FC 更新(`update_done`)的 $t$ 跟 10 顆 $\hat V$，一筆樣本 1075~1972 次。
-- 理由：跟模擬一樣每次都比。最後的結果就是最後一次更新。出錯時看得到從第幾次開始錯。
-- 一筆更新 32 byte，切成 16 格 × 16 位元：
-    - 第 0 格：$t$(ms)。
-    - 第 1~10 格：10 顆 $\hat V$，補成 16 位元有號數。
-    - 其他格：0。
-
-### 送回 PS
-
-- 用 AXI DMA 寫進 DDR，不放結果 BRAM。
-    - 理由：全部放 BRAM 太佔 BRAM(2048 筆約 15 顆)。DDR 沒有容量問題，之後接相機也能沿用。
-- 網路的輸出沒有 ready，DMA 前面放 FIFO 接住。
-    - DMA 暫時不收的情況：PS 還沒啟動 DMA、DDR 跟 CPU 共用要等。
-    - PS 先啟動 DMA 再按開始。短暫的等待由 FIFO 接住。
-- FIFO 滿了就丟，丟幾筆記在丟筆計數器。正常應該一直是 0。
 
 ### 判斷跑完
 
