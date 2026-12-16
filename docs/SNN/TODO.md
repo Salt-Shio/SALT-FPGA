@@ -6,6 +6,7 @@
 ## 現在
 
 - 串通 PS-PL Part 5 接網路上板比對：列問題。Part 列在 [串通PS-PL-Spec/README.md](Plan/串通PS-PL-Spec/README.md)。
+    - 列問題時排進去：`SaltConv`、`SaltFC` 開放 `FIFO_USE_BRAM`(傳給 `EventFIFO` 的 `USE_BRAM`，預設 0)，`SaltConvFCNet`、`SaltConvNet` 每層往下傳，完整測試加 BRAM 版的參數組。testbench 參考模型裡假設 FIFO 沒延遲的地方要先查：用 `dut.fifo_read_valid` 找最舊事件時間(`tb_salt_fc_stale_clear`、`tb_salt_conv_fc_net_common`)、逐拍比讀位址(`tb_salt_conv`、`tb_salt_fc`)。
 - 待使用者確認(agent 自己定的，使用者還沒看)：
     - 時間處理 T3：合成腳本的 `stale_clear` 選項、答案腳本容量不夠時反覆放大、`tb_salt_conv_fc_net_common.svh` 的幾處改動。細節在舊 TODO「時間處理 → T3」。
     - 時間處理 T4：暫存器名字(`event_time_stale`、`table_decay_code`)、testbench 的「現在」怎麼走、testbench 的小函式沒收成共用檔。細節在舊 TODO「時間處理 → T4」。
