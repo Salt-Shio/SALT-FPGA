@@ -18,14 +18,15 @@ source [file join $scripts_dir .. sim_common.tcl]
 
 set simset_name sim_event_fifo
 
-# DATA_WIDTH DEPTH
+# DATA_WIDTH DEPTH USE_BRAM (0: LUT array, 1: BRAM array)
 set param_sets {
-    {8 16}
+    {8 16 0}
+    {8 16 1}
 }
 
 proc event_fifo_generic {param_set} {
-    lassign $param_set data_width depth
-    return "DATA_WIDTH=$data_width DEPTH=$depth"
+    lassign $param_set data_width depth use_bram
+    return "DATA_WIDTH=$data_width DEPTH=$depth USE_BRAM=$use_bram"
 }
 
 # tb_event_fifo prints the same NAME=value list as the generic, followed by a colon

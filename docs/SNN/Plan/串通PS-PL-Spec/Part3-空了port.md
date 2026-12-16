@@ -1,6 +1,6 @@
 # 串通 PS-PL Part 3 空了port
 
-狀態：現行
+狀態：部分規則被後面的 Part 改過
 
 ## 範圍
 
@@ -30,13 +30,13 @@
 
 | 模組 | 條件 | 訊號 |
 |---|---|---|
-| `SaltConv` | FIFO 沒有事件 | `!fifo_read_valid` |
+| `SaltConv` | FIFO 沒有事件 | `fifo_empty`(FIFO 的 `empty`，串通 PS-PL Part 4 結果送出 改) |
 | `SaltConv` | 事件暫存器那筆的 o_c 都送過讀位址了 | `event_all_read`(= `next_from_fifo`) |
 | `SaltConv` | 管線每一級都沒有 o_c | `pipe_valid[1..L]` 全 0 |
 | `SaltConv` | 不在清除 | `!clearing` |
 | `SaltConv` | 不在掃描 | `!scan_hold`(`STALE_CLEAR = 0` 時固定 0) |
 | `ConvToFCAdapter` | 暫存器裡沒有事件 | `!event_valid` |
-| `SaltFC` | FIFO 沒有事件 | `!fifo_read_valid` |
+| `SaltFC` | FIFO 沒有事件 | `fifo_empty`(FIFO 的 `empty`，串通 PS-PL Part 4 結果送出 改) |
 | `SaltFC` | 管線每一級都沒有列 | `pipe_valid[1..L]` 全 0 |
 | `SaltFC` | 沒有膜電位正在送 | `!membrane_valid` |
 | `SaltFC` | 不在清除 | `!clearing` |
@@ -83,9 +83,9 @@
 
 | 檔案 | `idle` | 放在哪一段 |
 |---|---|---|
-| `conv/SaltConv.sv` | `!fifo_read_valid && event_all_read && pipeline_empty && !clearing && !scan_hold` | 第 6 段最後 |
+| `conv/SaltConv.sv` | `fifo_empty && event_all_read && pipeline_empty && !clearing && !scan_hold`(串通 PS-PL Part 4 結果送出 改) | 第 6 段最後 |
 | `fc/ConvToFCAdapter.sv` | `!event_valid` | 第 2 段最後 |
-| `fc/SaltFC.sv` | `!fifo_read_valid && pipeline_empty && !membrane_valid && !clearing` | 第 5 段最後 |
+| `fc/SaltFC.sv` | `fifo_empty && pipeline_empty && !membrane_valid && !clearing`(串通 PS-PL Part 4 結果送出 改) | 第 5 段最後 |
 | `net/SaltConvFCNet.sv` | 四個模組的 `idle` AND `!update_done` | 新開第 6 段「空了」 |
 
 - `SaltConv` 的 `pipeline_empty`(管線位置 1..L 都沒有 o_c)原本寫在掃描的 generate 區塊裡，只有 `STALE_CLEAR = 1` 才有。搬到第 4 段 `pipe_valid` 後面，掃描跟 `idle` 共用。

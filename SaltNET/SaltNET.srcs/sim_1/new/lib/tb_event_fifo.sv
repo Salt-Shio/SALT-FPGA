@@ -4,12 +4,16 @@
 // EventFIFO 功能驗證。
 // 用 SystemVerilog queue 當參考模型(ref_q),每次真的發生 push/pop 才同步更新,
 // 逐筆比對 DUT 吐出來的 rd_data 是否跟參考模型一致。
+// 每拍比 wr_ready、empty、rd_valid(串通 PS-PL Part 4 結果送出 加):
+//   wr_ready = ref_q 沒滿,empty = ref_q 空;rd_valid = ref_q 不空,
+//   BRAM 版(USE_BRAM = 1)另外在頭那筆是上一拍才寫進去時是 0(BRAM 還沒讀出)。
 //////////////////////////////////////////////////////////////////////////////////
 
 module tb_event_fifo;
 
 	parameter integer DATA_WIDTH = 8;
 	parameter integer DEPTH      = 16;
+	parameter bit     USE_BRAM   = 0;
 
 	logic clk = 0;
 	logic rst_n = 0;
@@ -22,9 +26,12 @@ module tb_event_fifo;
 	logic rd_ready = 0;
 	logic [DATA_WIDTH-1:0] rd_data;
 
+	logic empty;
+
 	EventFIFO #(
 		.DATA_WIDTH(DATA_WIDTH),
-		.DEPTH(DEPTH)
+		.DEPTH(DEPTH),
+		.USE_BRAM(USE_BRAM)
 	) dut (
 		.clk(clk),
 		.rst_n(rst_n),
@@ -33,7 +40,8 @@ module tb_event_fifo;
 		.wr_data(wr_data),
 		.rd_valid(rd_valid),
 		.rd_ready(rd_ready),
-		.rd_data(rd_data)
+		.rd_data(rd_data),
+		.empty(empty)
 	);
 
 	always #5 clk = ~clk;
@@ -43,6 +51,7 @@ module tb_event_fifo;
 	// ------------------------------------------------------------------
 	logic [DATA_WIDTH-1:0] ref_q[$];
 	logic [DATA_WIDTH-1:0] data_ctr = '0;
+	logic head_just_written = 0;   // ref_q 的頭是上一拍才寫進去的
 
 	int check_count = 0;
 	int error_count = 0;
@@ -99,9 +108,40 @@ module tb_event_fifo;
 				end
 			end
 		end
+
+		// 寫進去的那筆這拍過後就是頭:空的時候寫,或剩 1 筆時同時寫、讀
+		head_just_written = did_push && (ref_q.size() == 1);
+		check_outputs();
 	endtask
 
-	task automatic check_flags(input string ctx, input logic exp_wr_ready, input logic exp_rd_valid);
+	// 每拍照 ref_q 比 wr_ready、empty、rd_valid
+	task automatic check_outputs();
+		logic exp_rd_valid;
+
+		exp_rd_valid = (ref_q.size() > 0) && !(USE_BRAM && head_just_written);
+
+		check_count++;
+		if (wr_ready !== (ref_q.size() < DEPTH)) begin
+			error_count++;
+			$error("[%0t] wr_ready 不符 expect=%0d actual=%0d(ref_q %0d 筆)", $time, ref_q.size() < DEPTH, wr_ready, ref_q.size());
+		end
+
+		check_count++;
+		if (empty !== (ref_q.size() == 0)) begin
+			error_count++;
+			$error("[%0t] empty 不符 expect=%0d actual=%0d(ref_q %0d 筆)", $time, ref_q.size() == 0, empty, ref_q.size());
+		end
+
+		check_count++;
+		if (rd_valid !== exp_rd_valid) begin
+			error_count++;
+			$error("[%0t] rd_valid 不符 expect=%0d actual=%0d(ref_q %0d 筆,頭是上一拍寫的 %0d)",
+			       $time, exp_rd_valid, rd_valid, ref_q.size(), head_just_written);
+		end
+	endtask
+
+	// 各 Stage 的狀態:exp_has_entries 是 FIFO 裡有沒有東西(empty 的反面)
+	task automatic check_flags(input string ctx, input logic exp_wr_ready, input logic exp_has_entries);
 		check_count++;
 		if (wr_ready !== exp_wr_ready) begin
 			error_count++;
@@ -109,9 +149,9 @@ module tb_event_fifo;
 		end
 
 		check_count++;
-		if (rd_valid !== exp_rd_valid) begin
+		if (empty !== !exp_has_entries) begin
 			error_count++;
-			$error("[%0t] %s: rd_valid 不符 expect=%0d actual=%0d", $time, ctx, exp_rd_valid, rd_valid);
+			$error("[%0t] %s: empty 不符 expect=%0d actual=%0d", $time, ctx, !exp_has_entries, empty);
 		end
 	endtask
 
@@ -133,9 +173,20 @@ module tb_event_fifo;
 		end
 	endtask
 
+	// 讀到真的讀出 n 筆為止:BRAM 版頭那筆上一拍才寫進去時,那拍 rd_valid = 0 讀不到
 	task automatic pop_n(input int n);
-		for (int i = 0; i < n; i++) begin
+		int target_size;
+		int cycles;
+		target_size = ref_q.size() - n;
+		cycles      = 0;
+		while (ref_q.size() > target_size) begin
 			step(1'b0, '0, 1'b1);
+			cycles++;
+			if (cycles > 2 * n + 2) begin
+				error_count++;
+				$error("[%0t] pop_n(%0d):%0d 拍還讀不完,剩 %0d 筆", $time, n, cycles, ref_q.size() - target_size);
+				break;
+			end
 		end
 	endtask
 
@@ -155,6 +206,9 @@ module tb_event_fifo;
 		rst_n = 1;
 		@(posedge clk);
 		#1;
+		ref_q.delete();
+		head_just_written = 0;
+		check_outputs();
 	endtask
 
 	task automatic random_stress(input int n_cycles);
@@ -178,7 +232,7 @@ module tb_event_fifo;
 		$display("=== Stage 1: 基本單筆 push+pop ===");
 		step(1'b1, next_data(), 1'b0);
 		check_flags("Stage1 push 後", 1'b1, 1'b1);
-		step(1'b0, '0, 1'b1);
+		pop_n(1);
 		check_flags("Stage1 pop 後", 1'b1, 1'b0);
 
 		// Stage 2: write 追 read,連續 push 到 full
@@ -245,12 +299,37 @@ module tb_event_fifo;
 		$display("=== Stage 8: 隨機化交握壓力測試 ===");
 		random_stress(500);
 
+		// Stage 9: 從空的連續寫到滿,再連續讀到空,每筆都比資料
+		$display("=== Stage 9: 寫到滿再讀到空 ===");
+		fill_to(0);
+		check_flags("Stage9 寫之前", 1'b1, 1'b0);
+		push_n(DEPTH);
+		check_flags("Stage9 寫滿後", 1'b0, 1'b1);
+		check_size("Stage9 寫滿後", DEPTH);
+		pop_n(DEPTH);
+		check_flags("Stage9 讀空後", 1'b1, 1'b0);
+
+		// Stage 10: 讀寫到一半 reset,之後不能吐出 reset 前的資料
+		$display("=== Stage 10: 讀寫到一半 reset ===");
+		fill_to(DEPTH / 2);
+		for (int i = 0; i < 5; i++) begin
+			step(1'b1, next_data(), 1'b1);
+		end
+		do_reset();
+		check_flags("Stage10 reset 後", 1'b1, 1'b0);
+		step(1'b0, '0, 1'b1);   // 空的時候讀,應被擋
+		check_flags("Stage10 reset 後讀", 1'b1, 1'b0);
+		push_n(3);
+		check_flags("Stage10 reset 後寫 3 筆", 1'b1, 1'b1);
+		pop_n(3);
+		check_flags("Stage10 讀空後", 1'b1, 1'b0);
+
 		// 收尾:清空 FIFO,回到已知狀態
 		fill_to(0);
 
 		// 總結行:參數 NAME=value 開頭,ALL PASS / FAIL 結尾(run_tb_event_fifo.tcl 照這個格式找)
-		$display("DATA_WIDTH=%0d DEPTH=%0d: check_count=%0d error_count=%0d %s",
-		         DATA_WIDTH, DEPTH, check_count, error_count, (error_count == 0) ? "ALL PASS" : "FAIL");
+		$display("DATA_WIDTH=%0d DEPTH=%0d USE_BRAM=%0d: check_count=%0d error_count=%0d %s",
+		         DATA_WIDTH, DEPTH, USE_BRAM, check_count, error_count, (error_count == 0) ? "ALL PASS" : "FAIL");
 
 		$finish;
 	end

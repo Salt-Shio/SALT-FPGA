@@ -29,23 +29,24 @@
         - 移出來之後是 18 個 LUT 當記憶體。
     - reset 期間就算寫進去，`w`、`r`、`empty` 都被 reset，讀不到，介面行為不變。
     - 依據：UG949「Memory arrays should not be reset」、UG901 Coding Guidelines「Do not asynchronously set or reset registers」。
-- 之後深度開大換 BRAM 時：讀出多 1 拍，`EventFIFO` 內部多一格輸出暫存器，先把下一筆讀出來放著，對外維持 FWFT，外部不用改。
+- 深度開大換 BRAM：parameter `USE_BRAM = 1`。BRAM 讀出多 1 拍，頭那筆是上一拍才寫進去時，那一拍 `rd_valid = 0`。要判斷 FIFO 空了的模組看 `empty` port，不看 `rd_valid`，換 LUT 或 BRAM 外部不用改。(串通 PS-PL Part 4 結果送出 改)
 
 ## 實作規則
 
 - 檔案：`SaltNET/SaltNET.srcs/sources_1/new/lib/EventFIFO.sv`(SaltFC Part 0 專案結構 搬到 lib，兩層共用)。
-- parameter：`DATA_WIDTH`、`DEPTH`(預設值是佔位)。
+- parameter：`DATA_WIDTH`、`DEPTH`(預設值是佔位)，`USE_BRAM`(預設 0，LUT)(串通 PS-PL Part 4 結果送出 加)。
 - port：
     - `clk`。
         - `rst_n`(低態有效，非同步觸發、同步釋放)。
     - 寫入端：`wr_valid`、`wr_ready`、`wr_data`。
     - 讀出端：`rd_valid`、`rd_ready`、`rd_data`。
+    - `empty`：裡面一筆都沒有(串通 PS-PL Part 4 結果送出 加)。
 - 行為：
     - push $=$ `wr_valid && wr_ready`。
         - pop $=$ `rd_valid && rd_ready`。
     - `wr_ready = !full`。
-        - `rd_valid = !empty`。
-    - `rd_data = mem[r]`，組合邏輯讀。
+        - LUT 版 `rd_valid = !empty`。BRAM 版頭那筆是上一拍才寫進去時 `rd_valid = 0`，其他時候 `!empty`(串通 PS-PL Part 4 結果送出 改)。
+    - LUT 版 `rd_data = mem[r]`，組合邏輯讀。BRAM 版是讀出暫存器，每拍讀這拍過後的讀指標(串通 PS-PL Part 4 結果送出 改)。
     - 讀寫指標到 `DEPTH-1` 之後回到 0。
 - SaltConv 的接法：
     - 一格是 $\{t,c,y,x\}$。
@@ -56,6 +57,6 @@
 - testbench `sim_1/new/lib/tb_event_fifo.sv`，腳本 `scripts/lib/run_tb_event_fifo.tcl`。
 - 答案不用答案檔：
     - testbench 用 SystemVerilog queue 當參考模型，每次真的發生 push/pop 才更新，逐筆比 `rd_data`。
-    - 每一段檢查 `wr_ready`、`rd_valid`。
-- 情況：reset 後的初始狀態、單筆 push/pop、push 到 full、full 時只寫(要被擋)/只讀/同時讀寫、pop 到 empty、empty 時只讀(要被擋)/只寫/同時讀寫、指標繞圈(次數遠超過 `DEPTH`)、每拍同時 push + pop、隨機交握。
-- 參數組：`DATA_WIDTH = 8`、`DEPTH = 16`。
+    - 每一段檢查 `wr_ready`、`empty`，每拍照參考模型比 `wr_ready`、`empty`、`rd_valid`(串通 PS-PL Part 4 結果送出 改)。
+- 情況：reset 後的初始狀態、單筆 push/pop、push 到 full、full 時只寫(要被擋)/只讀/同時讀寫、pop 到 empty、empty 時只讀(要被擋)/只寫/同時讀寫、指標繞圈(次數遠超過 `DEPTH`)、每拍同時 push + pop、隨機交握，寫到滿再讀到空、讀寫到一半 reset(串通 PS-PL Part 4 結果送出 加)。
+- 參數組：`DATA_WIDTH = 8`、`DEPTH = 16`，`USE_BRAM` 0、1(串通 PS-PL Part 4 結果送出 改)。

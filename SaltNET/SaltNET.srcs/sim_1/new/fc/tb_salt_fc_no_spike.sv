@@ -206,7 +206,7 @@ module tb_salt_fc_no_spike;
 
 	// SaltFC 整個空下來:管線裡沒有列,FIFO 也沒有事件
 	function automatic bit dut_idle();
-		return !pipe_occupied() && !dut.fifo_read_valid && !dut.clearing;
+		return !pipe_occupied() && dut.fifo_empty && !dut.clearing;
 	endfunction
 
 	// 位置 R 剛到:讀出值要等於記憶體裡的內容;posedge 之前呼叫,記憶體還沒被這一拍寫入
@@ -281,7 +281,7 @@ module tb_salt_fc_no_spike;
 			if (out_valid) report_error($sformatf("%s 不 fire 的層 out_valid=1", where));
 			if (dut.clearing) begin
 				if (in_ready) report_error($sformatf("%s 清除期間 in_ready=1", where));
-				if (dut.fifo_read_valid) report_error($sformatf("%s 清除期間 FIFO 有事件", where));
+				if (!dut.fifo_empty) report_error($sformatf("%s 清除期間 FIFO 有事件", where));
 			end
 			check_idle(where, idle_behavior_checking, previous_idle_quiet);
 

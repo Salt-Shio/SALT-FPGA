@@ -301,7 +301,7 @@
 
 	// SaltConv 整個空下來:管線裡沒有 o_c,FIFO 也沒有事件,事件暫存器的 o_c 都讀過了(串通 PS-PL Part 3 空了port 加)
 	function automatic bit dut_idle();
-		return !pipe_occupied(1, PIPELINE_DEPTH) && !dut.fifo_read_valid && dut.event_all_read && !dut.clearing;
+		return !pipe_occupied(1, PIPELINE_DEPTH) && dut.fifo_empty && dut.event_all_read && !dut.clearing;
 	endfunction
 
 	// idle 的兩種檢查(檔頭)。previous_quiet:上一拍在行為檢查範圍內、idle=1、沒收新事件,呼叫完更新成這一拍
@@ -434,7 +434,7 @@
 			end
 			if (dut.clearing) begin
 				if (in_ready) report_error($sformatf("%s 清除期間 in_ready=1", where));
-				if (dut.fifo_read_valid) report_error($sformatf("%s 清除期間 FIFO 有事件", where));
+				if (!dut.fifo_empty) report_error($sformatf("%s 清除期間 FIFO 有事件", where));
 				if (in_valid) cover_count[COVER_VALID_DURING_CLEARING]++;
 			end
 			check_idle(where, idle_behavior_checking, previous_idle_quiet);

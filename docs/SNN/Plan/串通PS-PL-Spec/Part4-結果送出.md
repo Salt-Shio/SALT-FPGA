@@ -1,6 +1,6 @@
 # 串通 PS-PL Part 4 結果送出
 
-狀態：討論中
+狀態：現行
 
 ## 範圍
 
@@ -101,9 +101,19 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
 - 比過擋 FC 的輸入、不丟：FIFO 快滿時 `SaltConvFCNet` 不讓轉接模組送進 FC，網路一層一層停下來。網路慢一點算結果不變，深度約 20 多筆就夠。沒有選：要改 `SaltConvFCNet`，帶編號之後丟了也能比。
 
 - FIFO 用 `lib/EventFIFO`，加一個參數選 LUT 或 BRAM，預設 LUT。
-    - 選 BRAM 時陣列換成 `lib/NeuronMemoryArray`，讀寫指標、滿、空照用原本的。要新寫的只有讀出對齊：BRAM 讀出晚 1 拍，補到外面看到的行為跟 LUT 版相同，`rd_valid` 那一拍資料就在。
+    - 選 BRAM 時陣列在 `EventFIFO` 裡自己寫(`ram_style = "block"` 的陣列加讀出暫存器)，讀寫指標、滿、空照用原本的。(實作時改)
+        - 原本寫的：陣列換成 `lib/NeuronMemoryArray`。
+        - 改的理由：它的內容是通用的 BRAM 陣列，但名字、檔頭都是神經元記憶體，`EventFIFO` 依賴它讀的人看不懂，改它時也會連帶影響 FIFO。它多做的 `keep_hierarchy` 是為了 `READ_LATENCY = 2` 讓第二級併進 BRAM，FIFO 用 1 級用不到。自己寫約 10 行，跟 LUT 版寫法對稱。
+        - 比過的做法：`NeuronMemoryArray` 改成通用名字兩邊共用。要動 `NeuronMemory` 跟提到它的文件，超出這個 Part。
     - `SaltConv`、`SaltFC` 例化的照預設，不受影響。
     - 比過的做法：Xilinx 的 XPM FIFO(`xpm_fifo_sync`)。專案的記憶體都自己寫，「權重記憶體改 XPM」也排在延後，不為這一個 FIFO 開先例。
+- BRAM 讀出晚 1 拍：`rd_valid` 照 valid/ready 的意思(出口有資料可以拿)，「空了」另外拉一個 port `empty`。(實作時改)
+    - 原本寫的：BRAM 版外面看到的行為跟 LUT 版相同，`rd_valid = 1` 那拍資料就在，補一級出口暫存器，它的「有資料」位元接 reset。
+    - 實作時看到的：寫進去的那筆下一拍就是頭時(空的時候寫，或剩 1 筆時同時寫、讀)，那一拍 BRAM 還沒讀出它。這一拍裡面有東西(`empty = 0`)，出口卻拿不到。
+    - 用 FIFO 判斷「空了」的模組都拿 `!rd_valid` 當空：`SaltConv`、`SaltFC` 的 `idle`(串通 PS-PL Part 3 空了port)，`ResultSender` 的結尾。程式註解寫的意思都是「FIFO 沒有事件」。LUT 版從寫進去到出口沒有延遲，兩個值剛好相等，才一直混著用。
+    - 改成：`rd_valid` 在出口拿不到時是 0(照 AXI 的規定)，`empty` 拉成 port，三個模組改看 `empty`。用 FIFO 的模組不用管裡面是 LUT 還是 BRAM。
+    - 比過的做法：那一拍另外留一份剛寫進去的資料，從這份拿，`rd_valid` 照樣等於 `!empty`，三個模組不用改。BRAM 版多一筆寬的暫存器跟選擇器($n_{out}=10$ 時約 188 個 FF、188 個 LUT，估的)。沒有選：`!rd_valid` 當空是把兩個意思綁在一起，換了實作就要靠額外的電路撐住。
+    - `SaltConv`、`SaltFC` 用 LUT 版，`empty` 就是原本的 `!rd_valid`，電路不變：Part 3 的 testbench 重跑，整條網路改前、改後合成比資源(第 8 項)。
 - 接法：
 
 | `EventFIFO` 的 port | `ResultSender` 接什麼 |
@@ -113,6 +123,7 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
 | `wr_ready` | 0 是滿了：這一筆丟掉，丟筆數 +1 |
 | `rd_valid`、`rd_data` | 有一筆在等送，切成字、補 0 送給 DMA |
 | `rd_ready` | 這一筆的最後一個字被 DMA 收下那一拍拉 1 |
+| `empty` | 1 是 FIFO 裡的更新都送完了：可以送結尾(第 5 項) |
 
 ### 4 FIFO 滿了丟哪一筆、丟筆怎麼數
 
@@ -125,6 +136,7 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
 
 - `sample_done` 變 1 之後，等 FIFO 裡的更新全部送完才送結尾。結尾不經過 FIFO，不會因為 FIFO 滿被丟。
     - 一定排在所有更新後面：`sample_done` 的條件裡有網路空了(`idle`，含這一拍沒有 `update_done`)，之後不會再有更新。FIFO 送空時，所有更新都送出去了。
+    - 送空看 FIFO 的 `empty`，不看 `rd_valid`：BRAM 版剛寫進去的那筆，下一拍 `rd_valid = 0` 但還在 FIFO 裡(第 3 項)。(實作時改)
     - 一筆樣本只送一次：`sample_done` 跑完之後一直是 1，要記已經送過了。
 - 內容：跟一般更新一樣大($n_{out}=10$ 時 2 個字)。最後一個字 `out_last = 1`，一般更新的字都是 0。
 
@@ -144,7 +156,7 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
     - 剛載入 PL 時系統 reset 把 GPIO 清成 0，`ResultSender` 停在 reset，等 PS 放開。
 - reset 清：FIFO 的讀寫指標、滿、空，更新次數、丟筆數，`trailer_sent`，送出的狀態(送到第幾個字、`out_valid`)。
     - FIFO 的陣列不清：`empty = 1` 時讀不到舊的。陣列放進有 reset 的 `always_ff` 推不出記憶體(`EventFIFO` 檔頭)，BRAM 也不能一拍清完。
-    - BRAM 版補讀出延遲的那一級，「有資料」的位元要清，不然 reset 完可能送出舊的一筆。
+    - BRAM 版記「頭那筆讀出來了沒」的位元不清：reset 後 `empty = 1`，`rd_valid` 一定是 0。reset 後第一次寫一定寫進空的 FIFO，會把它重新設好。(實作時改)
 - `trailer_sent`：1 位元暫存器，結尾最後一個字被 DMA 收下那一拍設 1。是 1 時不再送結尾。沒有它的話，`sample_done` 一直是 1，結尾會一直重送。
 - 正常時 reset 前上一筆的結尾已經被 DMA 收下，`out_valid = 0`，reset 不會切到正在送的字。出錯時(例：2 秒逾時)可能送到一半被 reset，PS 照串通 PS-PL Part 2 傳輸上板 第 9 條 reset DMA，收到一半的整個丟掉。
 - 整筆樣本一次更新都沒有，照樣送結尾，更新次數是 0。不然 DMA 收不到 TLAST，PS 只能等逾時，看不出是沒更新還是壞了。
@@ -170,9 +182,11 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
 
 | 檔案 | 是什麼 |
 |---|---|
-| `SaltNET.srcs/sources_1/new/lib/EventFIFO.sv` | 加 parameter `USE_BRAM` |
+| `SaltNET.srcs/sources_1/new/lib/EventFIFO.sv` | 加 parameter `USE_BRAM`、輸出 port `empty` |
+| `SaltNET.srcs/sources_1/new/conv/SaltConv.sv`、`fc/SaltFC.sv` | `idle` 裡的 `!fifo_read_valid` 改成 FIFO 的 `empty`(實作時加) |
+| `SaltNET.srcs/sim_1/new/` 底下 `SaltConv`、`SaltFC`、整條網路的 testbench | 當「FIFO 空了」「清除期間 FIFO 有事件」用的 `dut.fifo_read_valid` 改成 `dut.fifo_empty`。讀 FIFO 頭那筆的資料、涵蓋統計的「下一筆可以拿」照用 `rd_valid`(實作時加) |
 | `SaltNET.srcs/sources_1/new/board/ResultSender.sv` | 新模組 |
-| `SaltNET.srcs/sim_1/new/lib/tb_event_fifo.sv`、`scripts/lib/run_tb_event_fifo.tcl` | 加 BRAM 的參數組、兩個情境 |
+| `SaltNET.srcs/sim_1/new/lib/tb_event_fifo.sv`、`scripts/lib/run_tb_event_fifo.tcl` | 加 BRAM 的參數組、每拍比 `empty`、兩個情境 |
 | `SaltNET.srcs/sim_1/new/board/tb_result_sender.sv`、`scripts/board/run_tb_result_sender.tcl` | `ResultSender` 單獨測 |
 | `scripts/board/synth_result_sender.tcl` | `ResultSender` 單獨合成，照 `synth_common.tcl` |
 
@@ -181,10 +195,15 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
 ### `EventFIFO` 加 BRAM 選項
 
 - parameter `USE_BRAM`：0 用 LUT(預設，現在的寫法不動)，1 用 BRAM。
+- 輸出 port `empty`：FIFO 裡一筆都沒有。兩版都是原本的 `empty` 暫存器。要判斷 FIFO 空了的模組看它，不看 `rd_valid`。(實作時改)
+- 兩版都一樣的：`rd_valid = 1` 那拍 `rd_data` 就有效，pop 之前不變，`rd_valid` 拉起來後 pop 之前不掉，存得滿 `DEPTH` 筆，`wr_ready = !full`。
+- `rd_valid`：(實作時改)
+    - LUT 版：`!empty`。
+    - BRAM 版：頭那筆是上一拍才寫進去的，這拍 0(BRAM 還沒讀出)，其他時候 `!empty`。
 - `USE_BRAM = 1`：
-    - 陣列用 `lib/NeuronMemoryArray`(`READ_LATENCY = 1`)。讀寫指標、`full`、`empty` 照用原本的。
-    - 外面看到的行為跟 LUT 版相同：`rd_valid = 1` 那拍 `rd_data` 就有效，pop 之前不變，一樣存得滿 `DEPTH` 筆。
-    - BRAM 讀出晚 1 拍，補一級出口暫存器。它的「有資料」位元要接 reset。
+    - 陣列：`ram_style = "block"`，寫入、讀出暫存器各一個沒有 reset 的 `always_ff`，讀出 1 拍(實作時改)。讀寫指標、`full`、`empty` 照用原本的。
+    - 每拍送讀位址：這拍過後的讀指標(這拍 pop 就是下一格)，下一拍讀出的就是那時的頭。
+    - 1 位元暫存器記頭那筆讀出來了沒：這拍寫進去的就是下一拍的頭(寫的位址等於這拍過後的讀指標)時是 0，其他時候 1。不接 reset(第 6 項)。(實作時改)
     - 陣列內容不 reset。
 - 檔頭「之後深度開大換 BRAM 時……」那句改成現在的寫法。
 
@@ -203,7 +222,7 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
     - 一筆的格數 $= 3 + n_{out}$：$t$ 1 格、編號 2 格、$\hat V$ $n_{out}$ 格。
     - 一筆的字數 $= \lceil (3 + n_{out}) \times 16 / 128 \rceil$。$n_{out} = 10$ 時 2。
     - FIFO 一筆的位寬 $=$ `TIME_WIDTH` $+ 32 + n_{out} \times w$。
-- `MEMBRANE_WIDTH` 或 `TIME_WIDTH` 超過 16，elaboration 時 `$error`。
+- `MEMBRANE_WIDTH` 或 `TIME_WIDTH` 超過 16 時報錯：照其他模組的寫法，`initial` 裡 `$fatal`。(實作時改)
 
 ### port
 
@@ -251,9 +270,9 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
     - 被收下(`out_valid && out_ready`)：不是最後一個字，`word_index` 加 1。是最後一個字，`word_index` 歸 0，同一拍 `rd_ready = 1`，FIFO 換下一筆。
     - FIFO 出口在 pop 之前不變，`out_valid` 期間 `out_data` 不變。
 - 送結尾：
-    - `sample_done = 1`、FIFO 空(`rd_valid = 0`)、`trailer_sent = 0` 時，一個字一個字送結尾，最後一個字 `out_last = 1`。
+    - `sample_done = 1`、FIFO 空(`empty = 1`，實作時改)、`trailer_sent = 0` 時，一個字一個字送結尾，最後一個字 `out_last = 1`。
     - 最後一個字被收下那拍 `trailer_sent = 1`。之後不再送。
-- reset 清：FIFO 的指標、`full`、`empty`、出口暫存器的「有資料」，更新次數、丟筆數，`word_index`、送結尾的狀態、`trailer_sent`。
+- reset 清：FIFO 的指標、`full`、`empty`，更新次數、丟筆數，`word_index`、`trailer_sent`。(實作時改)
 - 上層保證 `sample_done` 之後沒有 `update_done`，不符合時行為不保證。
 
 ## 驗證
@@ -261,25 +280,29 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
 ### `EventFIFO`
 
 - `run_tb_event_fifo.tcl` 的參數組加 `USE_BRAM = 1`，原本的 LUT 組照跑。
+- 每拍比 `rd_valid`、`empty`、`wr_ready`，期待值照上面的規則算：`empty` 看 testbench 的 queue 空不空，BRAM 版頭那筆上一拍才寫進去時 `rd_valid = 0`。(實作時改)
+- 讀的步驟(`pop_n`)改成讀到真的讀出幾筆為止：BRAM 版有幾拍 `rd_valid = 0`。(實作時加)
 - `tb_event_fifo` 加兩個情境：
     - 寫到滿再讀到空。
-    - 讀寫到一半 reset，之後不能吐出 reset 前的資料。防出口暫存器的「有資料」沒清。
+    - 讀寫到一半 reset，之後不能吐出 reset 前的資料。防 reset 漏清指標、空滿。(實作時改)
 
 ### `ResultSender` 單獨測(`tb_result_sender`)
 
 - testbench 自己造 `update_done`、隨機的 $\hat V$、$t$、`sample_done`，DMA 那側照情境擋。參考是 testbench 裡的 queue：每次 `update_done` 記下這筆的值跟編號。
 
+- 哪幾筆該丟，testbench 照規則算：寫之前 FIFO 裡已經有 `FIFO_DEPTH` 筆就丟。一筆的最後一個字被收下才減 1。收到的每一筆跟「該收到的」queue 最前面那筆逐欄比。任何深度都比得出丟錯哪一筆。(實作時加)
+
 | 情境 | 應該 | 在防 |
 |---|---|---|
 | 更新稀疏，DMA 一直收 | 每筆都收到，編號連續，丟筆數 0 | 漏抄、格子排錯 |
-| 每拍都有 `update_done` | 每一個都抄到，編號不跳 | 輸入那側漏接 |
-| DMA 擋很久，FIFO 設 4 | 滿了丟新的：丟筆數、編號跳號、收到的筆數三者對得上 | 丟錯筆、丟了沒數 |
-| `sample_done` 時 FIFO 還有東西 | 更新全部送完才送結尾 | 結尾插隊，TLAST 太早 |
+| 每拍都有 `update_done` | 每一個都抄到。深度 512 編號不跳，深度 4 丟的跟規則算的相同 | 輸入那側漏接 |
+| DMA 擋很久，先塞 `FIFO_DEPTH` 筆再多 4 筆 | 滿了丟新的：丟筆數 4，丟的是最後 4 筆，收到的筆數加丟筆數等於更新次數 | 丟錯筆、丟了沒數 |
+| `sample_done` 時 FIFO 還有東西 | 更新全部送完才送結尾。含一筆更新的下一拍就 `sample_done`(BRAM 版這拍 `rd_valid = 0` 但 FIFO 不空) | 結尾插隊，TLAST 太早 |
 | `sample_done` 一直是 1 | 結尾只送一次 | 沒有 `trailer_sent` |
 | 一次更新都沒有 | 照樣送結尾，更新次數 0 | DMA 等不到 TLAST |
 | 送到一半 reset | reset 後重新開始，不吐舊的 | reset 漏清 |
 
-- 參數：`OUT_NEURONS` 跑 10、4(FC 只有 1 列)、20(超過 16 格)，`FIFO_USE_BRAM` 0、1。$\hat V$ 的值包含 $w$ 位元有號數的最大、最小值，檢查補符號位元。
+- 參數：`OUT_NEURONS` 跑 10、4(FC 只有 1 列)、20(超過 16 格)，`FIFO_USE_BRAM` 0、1，`FIFO_DEPTH` 4、512(實作時改：原本只有一個情境設 4，同一支 testbench 只有一個 DUT，改成每個情境兩種深度都跑)，共 12 組。$\hat V$ 的值包含 $w$ 位元有號數的最大、最小值，檢查補符號位元。
 
 ### 每個情境都查
 
@@ -295,7 +318,8 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
 | 丟的時候編號不加 1 | 同上：收到的編號跟 testbench 記的那筆對不上 |
 | 結尾不等 FIFO 送空就送 | `sample_done` 時 FIFO 還有東西那組：結尾後面還有更新 |
 | 拿掉 `trailer_sent` | `sample_done` 一直是 1 那組：結尾送了不只一次 |
-| `EventFIFO` 出口暫存器的「有資料」不接 reset | `tb_event_fifo` reset 那個情境 |
+| `EventFIFO` BRAM 版 `rd_valid` 照用 `!empty`(不等頭那筆讀出)(實作時改) | `tb_event_fifo` `USE_BRAM = 1`：寫進空的 FIFO 下一拍 `rd_valid` 不符、讀出的不是剛寫的 |
+| `ResultSender` 結尾條件看 `!rd_valid` 不看 `empty`(實作時加) | `tb_result_sender` `FIFO_USE_BRAM = 1`，一筆更新的下一拍就 `sample_done`：結尾插到那筆前面 |
 
 ### 合成
 
@@ -303,7 +327,9 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
 |---|---|---|
 | `ResultSender`(`FIFO_USE_BRAM = 1`、深度 512，$n_{out}=10$、$w=14$)，`synth_result_sender.tcl` | 8 ns | 布局繞線後餘裕 $\ge 0$ |
 | 同上 | 4.8 ns | 只記錄 |
-| 整條網路，`EventFIFO` 改前、改後，`synth_salt_conv_fc_net.tcl` 繞回、飽和兩版，開 `stale_clear` | 4.8 ns | 合成後 LUT、FF、BRAM 不變 |
+| 整條網路，`EventFIFO` 改前、改後(含 `SaltConv`、`SaltFC` 的 `idle` 改看 `empty`)，`synth_salt_conv_fc_net.tcl` 繞回、飽和兩版，開 `stale_clear` | 4.8 ns | 合成後 LUT、FF、BRAM 不變 |
+
+- 用到 `SaltConv`、`SaltFC` 的模擬腳本重跑：`run_tb_salt_conv.tcl`、`run_tb_salt_fc.tcl`、`run_tb_salt_fc_no_spike.tcl`、`run_tb_salt_fc_stale_clear.tcl`、`run_tb_salt_conv_net.tcl`、`run_tb_salt_conv_fc_net.tcl`。`idle` 改看 `empty`，testbench 的判斷也改看它。(實作時加)
 
 - 數字寫進 Record。
 

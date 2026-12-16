@@ -279,7 +279,7 @@
 		for (int position = 1; position <= PIPELINE_DEPTH; position++) begin
 			if (dut.conv1.pipe_valid[position] || dut.conv2.pipe_valid[position]) return 1'b0;
 		end
-		return !dut.conv1.fifo_read_valid && !dut.conv2.fifo_read_valid && !dut.conv1.clearing && !dut.conv2.clearing;
+		return dut.conv1.fifo_empty && dut.conv2.fifo_empty && !dut.conv1.clearing && !dut.conv2.clearing;
 	endfunction
 
 	// 一個 valid/ready 介面這一拍的檢查:上一拍沒送出去,這一拍 valid 要還是 1、內容不變;

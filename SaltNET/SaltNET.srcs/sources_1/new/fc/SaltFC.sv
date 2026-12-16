@@ -144,6 +144,7 @@ module SaltFC #(
 	logic                   fifo_write_ready;
 	logic                   fifo_read_valid;
 	logic [EVENT_WIDTH-1:0] fifo_read_data;
+	logic                   fifo_empty;   // FIFO 裡一筆都沒有(串通 PS-PL Part 4 結果送出 加)
 
 	// 清除期間不收事件:in_ready 拉 0,wr_valid 也要擋,不然 FIFO 照樣收
 	assign in_ready = fifo_write_ready && !clearing;
@@ -159,7 +160,8 @@ module SaltFC #(
 		.wr_data ({in_time, in_neuron}),
 		.rd_valid(fifo_read_valid),
 		.rd_ready(take_new_event),
-		.rd_data (fifo_read_data)
+		.rd_data (fifo_read_data),
+		.empty   (fifo_empty)
 	);
 
 	// FIFO 最前面那筆
@@ -661,6 +663,6 @@ module SaltFC #(
 	assign take_new_event = read_next_row && next_from_fifo;
 
 	// 空了沒:FIFO 沒有事件、管線沒有列(送不出去的 fire 停在位置 L 也算有)、沒有膜電位正在送、不在清除
-	assign idle = !fifo_read_valid && pipeline_empty && !membrane_valid && !clearing;
+	assign idle = fifo_empty && pipeline_empty && !membrane_valid && !clearing;
 
 endmodule

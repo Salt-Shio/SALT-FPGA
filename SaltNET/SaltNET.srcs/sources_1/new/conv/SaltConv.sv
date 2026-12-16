@@ -147,6 +147,7 @@ module SaltConv #(
 	logic                   fifo_write_ready;
 	logic                   fifo_read_valid;
 	logic [EVENT_WIDTH-1:0] fifo_read_data;
+	logic                   fifo_empty;   // FIFO 裡一筆都沒有(串通 PS-PL Part 4 結果送出 加)
 
 	// 清除期間不收事件:in_ready 拉 0,wr_valid 也要擋,不然 FIFO 照樣收
 	assign in_ready = fifo_write_ready && !clearing;
@@ -162,7 +163,8 @@ module SaltConv #(
 		.wr_data ({in_time, in_channel, in_y, in_x}),
 		.rd_valid(fifo_read_valid),
 		.rd_ready(take_new_event),
-		.rd_data (fifo_read_data)
+		.rd_data (fifo_read_data),
+		.empty   (fifo_empty)
 	);
 
 	// FIFO 最前面那筆
@@ -678,6 +680,6 @@ module SaltConv #(
 
 	// 空了沒:FIFO 沒有事件、事件暫存器的 o_c 都讀過了(掃描會在一筆事件讀到一半時擋住,等管線空才掃)、
 	// 管線沒有 o_c(送不出去的 fire 停在位置 L 也算有)、不在清除、不在掃描
-	assign idle = !fifo_read_valid && event_all_read && pipeline_empty && !clearing && !scan_hold;
+	assign idle = fifo_empty && event_all_read && pipeline_empty && !clearing && !scan_hold;
 
 endmodule

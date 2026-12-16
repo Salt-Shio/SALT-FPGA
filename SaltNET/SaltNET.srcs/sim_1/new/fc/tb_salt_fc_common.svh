@@ -268,7 +268,7 @@
 
 	// SaltFC 整個空下來:管線裡沒有列,FIFO 也沒有事件
 	function automatic bit dut_idle();
-		return !pipe_occupied(1, PIPELINE_DEPTH) && !dut.fifo_read_valid && !dut.clearing;
+		return !pipe_occupied(1, PIPELINE_DEPTH) && dut.fifo_empty && !dut.clearing;
 	endfunction
 
 	// 這一拍還沒送出的 fire 數(算的那一拍是剛算出的 s && 真的神經元,之後是 bitmask)
@@ -377,7 +377,7 @@
 			end
 			if (dut.clearing) begin
 				if (in_ready) report_error($sformatf("%s 清除期間 in_ready=1", where));
-				if (dut.fifo_read_valid) report_error($sformatf("%s 清除期間 FIFO 有事件", where));
+				if (!dut.fifo_empty) report_error($sformatf("%s 清除期間 FIFO 有事件", where));
 				if (in_valid) cover_count[COVER_VALID_DURING_CLEARING]++;
 			end
 			check_idle(where, idle_behavior_checking, previous_idle_quiet);

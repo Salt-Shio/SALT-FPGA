@@ -443,7 +443,7 @@
 			if (dut.conv1.pipe_valid[position] || dut.conv2.pipe_valid[position] || dut.fc.pipe_valid[position])
 				return 1'b0;
 		end
-		return !dut.conv1.fifo_read_valid && !dut.conv2.fifo_read_valid && !dut.fc.fifo_read_valid
+		return dut.conv1.fifo_empty && dut.conv2.fifo_empty && dut.fc.fifo_empty
 		       && dut.conv1.event_all_read && dut.conv2.event_all_read
 		       && !dut.conv_to_fc.event_valid && !dut.fc.membrane_valid
 		       && !dut.conv1.clearing && !dut.conv2.clearing && !dut.fc.clearing
