@@ -86,9 +86,12 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
     - 比過的做法：每筆只帶低 16 位元，省一格。繞回要 PS 接回去，前提是連續掉的不超過 65535 筆。$n_{out}=10$ 時一筆一樣是 2 個字，省一格沒有好處。
 - `ResultSender` 每一個 `update_done` 都要在同一拍接到：同一拍算編號，FIFO 有空位就同一拍寫進去。輸入這一側不能有忙到不收的狀態，慢的只能是送給 DMA 那一側。
     - 理由：`FCMembraneRegister` 只在 `update_done` 那一拍保證 10 顆全是這一筆，下一拍就可能被下一筆蓋掉。$n_{out} \le 4$ 時 FC 只有 1 列，可能每拍都有 `update_done`。
-- FIFO 一筆存 $t$、編號、$n_{out}$ 顆 $\hat V$($n_{out}=10$、$w=14$ 時 188 位元)。補 0 送出時再補。
+- FIFO 一筆存排好格子的 $t$、編號、$n_{out}$ 顆 $\hat V$(第 2 項的格子，$n_{out}=10$ 時 13 格 208 位元)。補 0 送出時再補。(實作時改)
+    - 原本寫的：$t$、編號、$\hat V$ 照原本的位寬緊排存($n_{out}=10$、$w=14$ 時 188 位元)，送出時才排成格子。
+    - 改的理由：緊排要在 FIFO 出口把一筆拆回 $t$、編號、$\hat V$ 再排成格子，程式裡同一筆排了兩次。進 FIFO 前排好，出口只要補 0。
+    - 代價：一筆多 20 位元。深度 512 時一樣是 3 顆 BRAM36(第 8 項的合成)。深度開大、BRAM 每顆變窄時可能多用，沒有量。
 - 深度是參數，預設 512，用 BRAM。上板丟筆數不是 0 再看要不要改 2048。
-    - 512 深 × 188 位元是 3 顆 BRAM36(一顆 512 × 72)。
+    - 512 深 × 208 位元是 3 顆 BRAM36(一顆 512 × 72)。
     - DMA 會不會停、停多久，看 PS 裡 DDR 當時多忙，PL 算不出上限。
     - 比過的做法：
 
@@ -112,14 +115,14 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
     - 實作時看到的：寫進去的那筆下一拍就是頭時(空的時候寫，或剩 1 筆時同時寫、讀)，那一拍 BRAM 還沒讀出它。這一拍裡面有東西(`empty = 0`)，出口卻拿不到。
     - 用 FIFO 判斷「空了」的模組都拿 `!rd_valid` 當空：`SaltConv`、`SaltFC` 的 `idle`(串通 PS-PL Part 3 空了port)，`ResultSender` 的結尾。程式註解寫的意思都是「FIFO 沒有事件」。LUT 版從寫進去到出口沒有延遲，兩個值剛好相等，才一直混著用。
     - 改成：`rd_valid` 在出口拿不到時是 0(照 AXI 的規定)，`empty` 拉成 port，三個模組改看 `empty`。用 FIFO 的模組不用管裡面是 LUT 還是 BRAM。
-    - 比過的做法：那一拍另外留一份剛寫進去的資料，從這份拿，`rd_valid` 照樣等於 `!empty`，三個模組不用改。BRAM 版多一筆寬的暫存器跟選擇器($n_{out}=10$ 時約 188 個 FF、188 個 LUT，估的)。沒有選：`!rd_valid` 當空是把兩個意思綁在一起，換了實作就要靠額外的電路撐住。
+    - 比過的做法：那一拍另外留一份剛寫進去的資料，從這份拿，`rd_valid` 照樣等於 `!empty`，三個模組不用改。BRAM 版多一筆寬的暫存器跟選擇器(FIFO 一筆多寬就多寬，$n_{out}=10$ 時約 208 個 FF、208 個 LUT，估的)。沒有選：`!rd_valid` 當空是把兩個意思綁在一起，換了實作就要靠額外的電路撐住。
     - `SaltConv`、`SaltFC` 用 LUT 版，`empty` 就是原本的 `!rd_valid`，電路不變：Part 3 的 testbench 重跑，整條網路改前、改後合成比資源(第 8 項)。
 - 接法：
 
 | `EventFIFO` 的 port | `ResultSender` 接什麼 |
 |---|---|
 | `wr_valid` | `update_done` |
-| `wr_data` | $t$、編號、$n_{out}$ 顆 $\hat V$ 拼起來 |
+| `wr_data` | $t$、編號、$n_{out}$ 顆 $\hat V$ 排成格子(實作時改) |
 | `wr_ready` | 0 是滿了：這一筆丟掉，丟筆數 +1 |
 | `rd_valid`、`rd_data` | 有一筆在等送，切成字、補 0 送給 DMA |
 | `rd_ready` | 這一筆的最後一個字被 DMA 收下那一拍拉 1 |
@@ -221,7 +224,7 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
     - 一格 16 位元，一個字 128 位元。
     - 一筆的格數 $= 3 + n_{out}$：$t$ 1 格、編號 2 格、$\hat V$ $n_{out}$ 格。
     - 一筆的字數 $= \lceil (3 + n_{out}) \times 16 / 128 \rceil$。$n_{out} = 10$ 時 2。
-    - FIFO 一筆的位寬 $=$ `TIME_WIDTH` $+ 32 + n_{out} \times w$。
+    - FIFO 一筆的位寬 $= (3 + n_{out}) \times 16$，不跟 `TIME_WIDTH`、$w$ 變。(實作時改，原本是 `TIME_WIDTH` $+ 32 + n_{out} \times w$)
 - `MEMBRANE_WIDTH` 或 `TIME_WIDTH` 超過 16 時報錯：照其他模組的寫法，`initial` 裡 `$fatal`。(實作時改)
 
 ### port
@@ -263,10 +266,10 @@ SaltConvFCNet 裡：SaltFC ──每寫回一列──▶ ① FCMembraneRegister
 
 - 收(輸入那側，每拍都收，沒有忙的狀態)：
     - `update_done = 1` 那拍：更新次數加 1。
-    - FIFO 有空位(`wr_ready = 1`)：同一拍寫進 FIFO，編號是更新次數加 1 之前的值。
+    - FIFO 有空位(`wr_ready = 1`)：同一拍排成格子寫進 FIFO，編號是更新次數加 1 之前的值。(實作時改)
     - FIFO 滿了：不寫，丟筆數加 1。
 - 送一般更新：
-    - FIFO 有一筆(`rd_valid = 1`)：`out_valid = 1`，`out_data` 是這筆的第 `word_index` 個字，`out_last = 0`。
+    - FIFO 有一筆(`rd_valid = 1`)：`out_valid = 1`，`out_data` 是這筆補 0 後的第 `word_index` 個字，`out_last = 0`。
     - 被收下(`out_valid && out_ready`)：不是最後一個字，`word_index` 加 1。是最後一個字，`word_index` 歸 0，同一拍 `rd_ready = 1`，FIFO 換下一筆。
     - FIFO 出口在 pop 之前不變，`out_valid` 期間 `out_data` 不變。
 - 送結尾：

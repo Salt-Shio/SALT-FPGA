@@ -2,10 +2,11 @@
 //////////////////////////////////////////////////////////////////////////////////
 // Module Name: ResultSender
 // Description:
-//   上板測試用:SaltConvFCNet 每次 update_done 那一拍把 t、編號、n_out 顆 V̂ 整筆抄進 FIFO,
+//   上板測試用:SaltConvFCNet 每次 update_done 那一拍把 t、編號、n_out 顆 V̂ 排成一筆抄進 FIFO,
 //   排隊切成 128 位元的字經 AXI-Stream 送給 DMA(串通 PS-PL Part 4 結果送出 spec)。
-//   一筆切成 16 位元的格子:第 0 格 t,第 1~2 格編號(低 16 位元在第 1 格),第 3+i 格第 i 顆的 V̂
-//   (補成 16 位元有號數),其他格 0。第 k 個字是這筆的第 128k~128k+127 位元。
+//   一筆在進 FIFO 前就排成 16 位元的格子:第 0 格 t,第 1~2 格編號(低 16 位元在第 1 格),
+//   第 3+i 格第 i 顆的 V̂(補成 16 位元有號數)。FIFO 出口那筆後面補 0 到整數個字,
+//   第 k 個字是這筆的第 128k~128k+127 位元。
 //   編號是這筆樣本第幾次 update_done(從 0 開始),FIFO 滿了丟新來的那筆,丟筆數加 1,編號照樣佔一個。
 //   sample_done = 1 之後等 FIFO 送空(empty),送一筆一樣大的結尾:第 0~1 格更新次數、第 2~3 格丟筆數,
 //   最後一個字 out_last = 1;結尾只送一次。
@@ -13,9 +14,9 @@
 //
 //   檔案照一筆更新的流程由上往下排:
 //     0 共用控制:送到第幾個字、結尾送過沒、FIFO 拿不拿(第 5 段才算出來,前面就要用)
-//     1 收:更新次數、編號,拼成 FIFO 的一筆
+//     1 收:更新次數、編號,排成格子當 FIFO 的一筆
 //     2 FIFO:寫進去,滿了丟、數丟筆
-//     3 拼字:FIFO 出口那筆、結尾,各拼成整數個字
+//     3 補成整數個字:FIFO 出口那筆補 0,結尾排成格子
 //     4 送出:選這拍送哪一筆的哪一個字
 //     5 控制:字被收下之後換下一個字、換下一筆、記結尾送過了
 //   排列規則:變數的宣告跟設定它的邏輯放在同一段;要用到的變數,設定它的那段排在前面。
@@ -35,7 +36,7 @@ module ResultSender #(
 	localparam integer RECORD_SLOTS  = 3 + OUT_NEURONS,                                 // t 1 格、編號 2 格、V̂ n_out 格
 	localparam integer RECORD_WORDS  = (RECORD_SLOTS * SLOT_WIDTH + WORD_WIDTH - 1) / WORD_WIDTH,
 	localparam integer RECORD_WIDTH  = RECORD_WORDS * WORD_WIDTH,                       // 補 0 到整數個字
-	localparam integer ENTRY_WIDTH   = TIME_WIDTH + COUNT_WIDTH + OUT_NEURONS * MEMBRANE_WIDTH,   // FIFO 一筆
+	localparam integer ENTRY_WIDTH   = RECORD_SLOTS * SLOT_WIDTH,                       // FIFO 一筆,還沒補 0
 	localparam integer WORD_INDEX_WIDTH = (RECORD_WORDS > 1) ? $clog2(RECORD_WORDS) : 1
 )(
 	input  logic clk,
@@ -88,10 +89,17 @@ module ResultSender #(
 		end
 	end
 
-	// FIFO 一筆:{V̂, 編號, t},編號是加 1 之前的 update_count
+	// FIFO 一筆:第 0 格 t 前面補 0,第 1~2 格編號(加 1 之前的 update_count),第 3+i 格 V̂ 高位補符號位元
 	logic [ENTRY_WIDTH-1:0] entry_in;
 
-	assign entry_in = {membranes, update_count, update_time};
+	always_comb begin
+		entry_in[0*SLOT_WIDTH +: SLOT_WIDTH]   = SLOT_WIDTH'(update_time);
+		entry_in[1*SLOT_WIDTH +: 2*SLOT_WIDTH] = update_count;
+		for (int neuron = 0; neuron < OUT_NEURONS; neuron++) begin
+			entry_in[(3 + neuron)*SLOT_WIDTH +: SLOT_WIDTH] =
+				SLOT_WIDTH'(signed'(membranes[neuron*MEMBRANE_WIDTH +: MEMBRANE_WIDTH]));
+		end
+	end
 
 	// ===============================================================
 	// 2 FIFO
@@ -129,30 +137,12 @@ module ResultSender #(
 	end
 
 	// ===============================================================
-	// 3 拼字
+	// 3 補成整數個字
 	// ===============================================================
-	// FIFO 出口那筆
-	logic [MEMBRANE_WIDTH-1:0] head_membrane [0:OUT_NEURONS-1];
-	logic [COUNT_WIDTH-1:0]    head_index;
-	logic [TIME_WIDTH-1:0]     head_time;
-
-	assign head_time  = fifo_read_data[TIME_WIDTH-1:0];
-	assign head_index = fifo_read_data[TIME_WIDTH +: COUNT_WIDTH];
-	for (genvar neuron = 0; neuron < OUT_NEURONS; neuron++) begin : head_membranes
-		assign head_membrane[neuron] = fifo_read_data[TIME_WIDTH + COUNT_WIDTH + neuron*MEMBRANE_WIDTH +: MEMBRANE_WIDTH];
-	end
-
-	// 一般更新:第 0 格 t 前面補 0,第 1~2 格編號,第 3+i 格 V̂ 高位補符號位元,其他格 0
+	// 一般更新:FIFO 出口那筆已經排好格子,後面補 0
 	logic [RECORD_WIDTH-1:0] update_record;
 
-	always_comb begin
-		update_record = '0;
-		update_record[0*SLOT_WIDTH +: SLOT_WIDTH] = SLOT_WIDTH'(head_time);
-		update_record[1*SLOT_WIDTH +: 2*SLOT_WIDTH] = head_index;
-		for (int neuron = 0; neuron < OUT_NEURONS; neuron++) begin
-			update_record[(3 + neuron)*SLOT_WIDTH +: SLOT_WIDTH] = SLOT_WIDTH'(signed'(head_membrane[neuron]));
-		end
-	end
+	assign update_record = RECORD_WIDTH'(fifo_read_data);
 
 	// 結尾:第 0~1 格更新次數,第 2~3 格丟筆數,其他格 0
 	logic [RECORD_WIDTH-1:0] trailer_record;
