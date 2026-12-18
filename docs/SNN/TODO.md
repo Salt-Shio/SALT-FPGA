@@ -5,8 +5,15 @@
 
 ## 現在
 
-- 串通 PS-PL Part 5 接網路上板比對：列問題。Part 列在 [串通PS-PL-Spec/README.md](Plan/串通PS-PL-Spec/README.md)。
-    - 列問題時排進去：`SaltConv`、`SaltFC` 開放 `FIFO_USE_BRAM`(傳給 `EventFIFO` 的 `USE_BRAM`，預設 0)，`SaltConvFCNet`、`SaltConvNet` 每層往下傳，完整測試加 BRAM 版的參數組。testbench 參考模型裡假設 FIFO 沒延遲的地方要先查：用 `dut.fifo_read_valid` 找最舊事件時間(`tb_salt_fc_stale_clear`、`tb_salt_conv_fc_net_common`)、逐拍比讀位址(`tb_salt_conv`、`tb_salt_fc`)。
+- 串通 PS-PL Part 5 接網路上板比對：實作。[spec](Plan/串通PS-PL-Spec/Part5-接網路上板比對.md)，Part 列在 [串通PS-PL-Spec/README.md](Plan/串通PS-PL-Spec/README.md)。
+    - [ ] 網路參數收成 `salt_conv_fc_net_params.tcl`，整條網路模擬、合成腳本改讀它
+    - [ ] `BoardChain`
+    - [ ] `gen_board_net_answer.py` 產生答案檔、情境清單
+    - [ ] 整串模擬三支 testbench、反向測試
+    - [ ] `SaltBoardTop`、block design、建置腳本，兩版出 bitstream，時序過
+    - [ ] `net_test`、`load-salt-board.sh`
+    - [ ] 上板：兩版 `net_test` ALL PASS、`--inject` 反向測試(要板子)
+    - [ ] Record、串通 PS-PL Part 2 傳輸上板 spec 標被改的規則
 - 待使用者確認(agent 自己定的，使用者還沒看)：
     - 時間處理 T3：合成腳本的 `stale_clear` 選項、答案腳本容量不夠時反覆放大、`tb_salt_conv_fc_net_common.svh` 的幾處改動。細節在舊 TODO「時間處理 → T3」。
     - 時間處理 T4：暫存器名字(`event_time_stale`、`table_decay_code`)、testbench 的「現在」怎麼走、testbench 的小函式沒收成共用檔。細節在舊 TODO「時間處理 → T4」。
@@ -59,6 +66,7 @@
 | SaltConv 加 `SPIKE_OUTPUT` 參數跟膜電位輸出埠 | 有網路要用到時 |
 | SaltConv 門檻加「整層一個」參數，跟 SaltFC 對稱 | 之後討論 |
 | 視覺化分析：輸入、層間、輸出的事件在時間軸上的分布 | 細節之後再討論 |
+| `SaltConv`、`SaltFC` 開放 `FIFO_USE_BRAM`，網路每層往下傳，完整測試加 BRAM 版。要改的地方在串通 PS-PL Part 5 接網路上板比對 第 3 項 | 系統整合定 FIFO 深度時(待決「FIFO 深度」) |
 
 ## 參考
 
