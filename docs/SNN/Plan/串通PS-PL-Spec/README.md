@@ -8,7 +8,7 @@
 | 2 | 傳輸上板 | block design(GPIO、輸入 BRAM、DMA)、u-dma-buf、PS 的 C 程式、app bundle。不接網路，播放器送出的事件直接經 DMA 送回，上板確認跟寫進去的相同 | [Part2-傳輸上板.md](Part2-傳輸上板.md) | [Part2-傳輸上板.md](../../Records/串通PS-PL-Record/Part2-傳輸上板.md) |
 | 3 | 空了port | `SaltConv`、`SaltFC`、`ConvToFCAdapter` 加「空了」的 port `idle`，`SaltConvFCNet` 合起來。模擬時每拍跟 testbench 的判斷比，加行為檢查 | [Part3-空了port.md](Part3-空了port.md) | [Part3-空了port.md](../../Records/串通PS-PL-Record/Part3-空了port.md) |
 | 4 | 結果送出 | `update_done` 打包成 32 byte → FIFO → AXI-Stream、丟筆計數、帶 TLAST 的結尾。模擬驗證 | [Part4-結果送出.md](Part4-結果送出.md) | [Part4-結果送出.md](../../Records/串通PS-PL-Record/Part4-結果送出.md) |
-| 5 | 接網路上板比對 | 接上 `MicrosecondToMillisecond` 跟網路，上板前先整串模擬(`EventPlayer` → `MicrosecondToMillisecond` → 網路 → `ResultSender`，含 DMA 隨機擋到丟筆)，PC 產生輸入檔、答案檔，PS 比對 10 筆，繞回、飽和兩版各跑一次 | [Part5-接網路上板比對.md](Part5-接網路上板比對.md) | — |
+| 5 | 接網路上板比對 | 接上 `MicrosecondToMillisecond` 跟網路，上板前先整串模擬(`EventPlayer` → `MicrosecondToMillisecond` → 網路 → `ResultSender`，含 DMA 隨機擋到丟筆)，PC 產生輸入檔、答案檔，PS 比對 10 筆，繞回、飽和兩版各跑一次 | [Part5-接網路上板比對.md](Part5-接網路上板比對.md) | [Part5-接網路上板比對.md](../../Records/串通PS-PL-Record/Part5-接網路上板比對.md) |
 
 - Part 2 不接網路：上板出錯時分得出是傳輸還是網路的問題。
 - µs 換 ms 已經做好、測過(時間處理 T1 µs 換 ms)，不另開 Part，在 Part 5 接上。

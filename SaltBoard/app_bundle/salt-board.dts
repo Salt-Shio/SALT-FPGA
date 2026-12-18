@@ -15,7 +15,7 @@
  *                 (M_AXI_HPM0_FPD) and one 128-bit. Same ports and widths as GENX320.
  *   3 clocking0 : pl_clk0 (zynqmp_clk 71 = PL0_REF) set to 124,998,749 Hz, the rate Vivado reports for the 125 MHz
  *                 request (PSU__CRL_APB__PL0_REF_CTRL__ACT_FREQMHZ 124.998749 in salt_board.bd)
- * No nodes for the GPIO, input BRAM, DMA: transfer_test.c reads and writes them through /dev/mem, and a Linux driver
+ * No nodes for the GPIO, input BRAM, DMA: net_test.c reads and writes them through /dev/mem, and a Linux driver
  * bound to the DMA would program it at the same time.
  */
 /dts-v1/;

@@ -1,6 +1,6 @@
 # 串通 PS-PL Part 2 傳輸上板
 
-狀態：現行
+狀態：部分規則被後面的 Part 改過
 
 ## 範圍
 
@@ -22,7 +22,7 @@
 
 - 自己寫一個頂層 `.sv`，裡面例化兩個東西：
     - block design：裡面只有 Xilinx 的 IP(PS、GPIO、BRAM、DMA)，要接播放器的線設成對外的 port。
-    - `EventPlayer`。
+    - 串接模組 `BoardChain`(播放器 → µs 換 ms → 網路 → `ResultSender`)。(串通 PS-PL Part 5 接網路上板比對 改)
 - 理由：
     - 改 RTL 直接重新合成就好。接網路時 RTL 會改很多次。
     - 接線好寫：GPIO 出來的 32 位元，在 `.sv` 裡一個欄位一行就切開。在 block design 裡每個欄位要放一個 Slice IP。
@@ -90,6 +90,8 @@
 | 1 | 15~8 | $k$ |
 | 1 | 26~16 | $N$ |
 | 2 | 0 | `send_done` |
+| 2 | 1 | `last_accepted`：帶 last 的那筆被網路收下(串通 PS-PL Part 5 接網路上板比對 加) |
+| 2 | 2 | `idle`：網路空了(串通 PS-PL Part 5 接網路上板比對 加) |
 
 - 例：$N = 2000$(`0x7D0`)、$k = 125$(`0x7D`)：
 
@@ -126,7 +128,7 @@
 
 | 檔 | 是什麼 | 從哪來 |
 |---|---|---|
-| `salt-board.bit.bin` | 電路 | Vivado 產生 |
+| `salt-board.bit.bin` | 電路 | Vivado 產生。繞回、飽和各一個 `salt-board-<版本>.bit.bin`，`load-salt-board.sh <版本>` 以這個名字放進去(串通 PS-PL Part 5 接網路上板比對 改) |
 | `salt-board.dtbo` | 載入時要 Linux 做的設定 | `.dts` 用 `dtc` 編譯 |
 | `shell.json` | 固定內容 | 照抄 GENX320 |
 
@@ -199,16 +201,16 @@
 
 | 檔案 | 是什麼 |
 |---|---|
-| `SaltBoard/scripts/create_project.tcl` | 建 Vivado 專案到 `SaltBoard/project/`、建 block design、產生 wrapper、加頂層跟 `SaltNET` 的 `board/EventPlayer.sv` |
+| `SaltBoard/scripts/create_project.tcl` | 建 Vivado 專案到 `SaltBoard/project/`、建 block design、產生 wrapper、加頂層跟 `SaltNET` 的 `lib`、`conv`、`fc`、`net`、`board` 全部的 `.sv`(串通 PS-PL Part 5 接網路上板比對 改) |
 | `SaltBoard/scripts/build_bitstream.tcl` | 合成、布局繞線、出 `.bit.bin`，寫時序、資源報告 |
 | `SaltBoard/rtl/SaltBoardTop.sv` | 頂層 |
-| `SaltBoard/software/transfer_test.c`、`Makefile` | PS 的 C 程式，WSL 用 `aarch64-linux-gnu-gcc` 交叉編譯 |
+| `SaltBoard/software/transfer_test.c`、`Makefile` | PS 的 C 程式，WSL 用 `aarch64-linux-gnu-gcc` 交叉編譯。`transfer_test.c` 從目前版本拿掉，換成 `net_test.c`(串通 PS-PL Part 5 接網路上板比對 改) |
 | `SaltBoard/app_bundle/salt-board.dts`、`shell.json` | 載入 PL 要的檔的原始碼 |
 | `SaltBoard/app_bundle/load-salt-board.sh` | 板子上跑：`insmod` u-dma-buf、複製三個檔到 `/lib/firmware/xilinx/salt-board/`、`xmutil unloadapp`、`xmutil loadapp` |
 | `SaltNET/scripts/board/gen_board_transfer_input.py` | 產生驗證段新加的兩組情境 |
 
 - Tcl 只用 ASCII(Vivado 用系統編碼讀 Tcl)。
-- 不進 git：`SaltBoard/project/`、`salt-board.dtbo`、`salt-board.bit.bin`、`transfer_test` 執行檔、`u-dma-buf.ko`、`SaltBoard/software/cases/`，`.gitignore` 各寫一行註明怎麼產生。
+- 不進 git：`SaltBoard/project/`、`salt-board.dtbo`、`salt-board-<版本>.bit.bin`、`net_test` 執行檔(串通 PS-PL Part 5 接網路上板比對 改)、`u-dma-buf.ko`、`SaltBoard/software/cases/`，`.gitignore` 各寫一行註明怎麼產生。
     - `cases/` 是 `gen_board_transfer_input.py` 的輸出：新加的兩組情境，加上複製過來的 Part 1 情境檔，整個資料夾 scp 到板子。
 - u-dma-buf 的原始碼 clone 在 WSL，不進 repo。用哪個 commit 寫在 `load-salt-board.sh` 檔頭。
 - RTL 引用 `SaltNET` 的檔，不複製。
@@ -223,8 +225,8 @@
 | SmartConnect | DMA 的 `M_AXI_S2MM` 接 `S_AXI_HPC0_FPD` |
 | `axi_bram_ctrl` | AXI4，資料 64 位元，單埠，接 Block Memory Generator 的 A 埠 |
 | `blk_mem_gen` | BRAM Controller 模式，雙埠 RAM，64 位元 × 2048，32 位元位址，輸出不加暫存器(讀出 1 拍)。B 埠設成對外的 port |
-| `axi_gpio` | 雙通道。通道 1 全輸出 32 位元，通道 2 全輸入 1 位元，預設輸出 0 |
-| `axi_dma` | 不開 Scatter/Gather，只開 S2MM，stream 64 位元，長度暫存器 26 位元，位址 32 位元。`M_AXI_S2MM` 接 `S_AXI_HPC0_FPD` |
+| `axi_gpio` | 雙通道。通道 1 全輸出 32 位元，通道 2 全輸入 3 位元(串通 PS-PL Part 5 接網路上板比對 改)，預設輸出 0 |
+| `axi_dma` | 不開 Scatter/Gather，只開 S2MM，stream 128 位元、寫 DDR 那一端 128 位元(串通 PS-PL Part 5 接網路上板比對 改)，長度暫存器 26 位元，位址 32 位元。`M_AXI_S2MM` 接 `S_AXI_HPC0_FPD` |
 
 - 位址：
 
@@ -245,6 +247,7 @@
 
 ### 頂層 `SaltBoardTop` 的接線
 
+- 這一節整個換成 block design 接串接模組 `BoardChain`，見串通 PS-PL Part 5 接網路上板比對 實作規則的 `SaltBoardTop`。TKEEP 改成 16 個 1，DMA 的 stream 對外 port 改名 `result_axis`。下面是這個 Part 的接法。(串通 PS-PL Part 5 接網路上板比對 改)
 - `EventPlayer`：`ADDR_WIDTH = 11`、`READ_LATENCY = 1`，`clk` 接 `pl_clk0`。
 
 | `EventPlayer` 的 port | 接到 |
@@ -268,6 +271,7 @@
 
 ### C 程式 `transfer_test`
 
+- `transfer_test` 從目前版本拿掉，換成 `net_test`(串通 PS-PL Part 5 接網路上板比對 第 8 項)。位址、暫存器、跑一筆樣本的步驟照下面，`net_test` 只改步驟 3、8。下面是這個 Part 的程式。(串通 PS-PL Part 5 接網路上板比對 改)
 - 用法：`sudo ./transfer_test [--inject <方式>] <情境清單檔>`。情境清單一行一個情境檔，跟 C 程式放同一個資料夾。
 - 暫存器(相對各 IP 的位址)：
 

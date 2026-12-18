@@ -262,7 +262,7 @@ SaltBoardTop
 |---|---|
 | `SaltNET/SaltNET.srcs/sources_1/new/board/BoardChain.sv` | 串接模組(第 4-1 項)：播放器 → µs 換 ms → 接線 → 網路 → `ResultSender`，加判斷跑完 |
 | `SaltNET/scripts/net/salt_conv_fc_net_params.tcl` | 網路參數的目標設定、兩版的資料檔，唯一的一份(第 6 項) |
-| `SaltNET/scripts/net/run_tb_salt_conv_fc_net.tcl`、`synth_salt_conv_fc_net.tcl` | 改讀上面那份，產生的 generic 跟改前相同 |
+| `SaltNET/scripts/net/run_tb_salt_conv_fc_net.tcl`、`synth_salt_conv_fc_net.tcl` | 改讀上面那份，產生的 generic 跟改前是同一組 |
 | `SaltNET/SaltNET.srcs/sim_1/new/board/tb_board_chain_common.svh` | 整串模擬共用的部分 |
 | `SaltNET/SaltNET.srcs/sim_1/new/board/tb_board_chain_dma_ready.sv`、`_dma_random.sv`、`_dma_block.sv` | 第 4-3 項的三種情況，一種一支 |
 | `SaltNET/scripts/board/run_tb_board_chain.tcl` | 整串模擬腳本 |
@@ -303,7 +303,7 @@ SaltBoardTop
 
 - 播放器的事件字拆成欄位：$x$ = 位元 56~46 的低 `IN_X_WIDTH` 位元，$y$ = 位元 45~35 的低 `IN_Y_WIDTH` 位元，極性 = 位元 34，$t_{\mu s}$ = 位元 33~0(第 1 項)。位寬照 `SaltConvFCNet` 的公式自己算。
 - µs 換 ms 的 payload = `{last, 極性, y, x}`，`TIME_WIDTH` 跟網路相同。
-- µs 換 ms 的輸出直接接網路的輸入，網路的 `in_ready` 接回 µs 換 ms 的 `out_ready`。網路輸入那幾條線取名 `net_in_*`，testbench 比對 1 照名字讀。
+- µs 換 ms 的輸出直接接網路的輸入，網路的 `in_ready` 接回 µs 換 ms 的 `out_ready`。網路輸入那幾條線取名 `net_in_*`。testbench 比對 1 讀網路例化的 port(`net.in_*`)，last 不是網路的 port，讀 `net_in_last`。(實作時改)
 - `last_accepted`：1 位元暫存器，`rst_n` 清 0。網路收下(`net_in_valid && net_in_ready`)帶 last 的那筆時設 1，之後保持到 reset。
 - `sample_done = last_accepted && net_idle`，接 `ResultSender`。
 - `ResultSender`：`OUT_NEURONS = FC_OUT_NEURONS`、`MEMBRANE_WIDTH = FC_MEMBRANE_INT_WIDTH + MEMBRANE_FRAC_WIDTH`、`TIME_WIDTH` 跟網路相同。
@@ -324,6 +324,7 @@ SaltBoardTop
 
 - `axi_dma`：`c_s_axis_s2mm_tdata_width`、`c_m_axi_s2mm_data_width` 改 128，其他照串通 PS-PL Part 2 傳輸上板。
 - `axi_gpio`：`C_GPIO2_WIDTH` 改 3，對外的 `gpio_in` 改 3 位元。
+- DMA 的 stream 對外 port 從 `player_axis` 改名 `result_axis`：接的是 `ResultSender`，不是播放器。(實作時加)
 - 其他不改。
 
 ### 建置、載入
@@ -331,6 +332,7 @@ SaltBoardTop
 - `create_project.tcl`：加 `SaltNET.srcs/sources_1/new/` 底下 `lib`、`conv`、`fc`、`net`、`board` 全部的 `.sv`(跟合成腳本同一套)，引用不複製。
 - `build_bitstream.tcl <wrap|saturate> [jobs]`：讀 `salt_conv_fc_net_params.tcl` 的目標設定跟這一版的資料檔，`set_property generic` 到 `sources_1`。
     - bitstream 複製成 `app_bundle/salt-board-<版本>.bit.bin`，報告放 `project/reports/<版本>/`。
+    - 報告多一份 `worst_hold.rpt`(最差 10 條 hold 路徑)，`util_hier.rpt` 分到網路的每一層(深度 4)：第 9 項要比 hold、要依模組列資源。(實作時加)
     - 時序不過就停，不複製 bitstream(照串通 PS-PL Part 2 傳輸上板)。
 - `load-salt-board.sh <wrap|saturate>`：把那一版的 bitstream 以 `salt-board.bit.bin` 的名字放進 `/lib/firmware/xilinx/salt-board/` 再載入。`.dts`、app 名字只有一份，不跟版本分。
 
@@ -390,7 +392,7 @@ update <t> <V̂_0> ... <V̂_{n_out-1}>   × m，十進位，第 n 行是編號 n
 
 | 檢查 | 在防 |
 |---|---|
-| 比對 1：網路收下的第 $i$ 筆 $(x, y, c, t)$ 等於輸入檔第 $i$ 筆換算的值，last = ($i = N - 1$) | 接線、µs 換 ms、last 沒跟著那筆走 |
+| 比對 1：網路收下的第 $i$ 筆 $(x, y, c, t)$(網路例化的 port)等於輸入檔第 $i$ 筆換算的值，last = ($i = N - 1$) | 接線、µs 換 ms、last 沒跟著那筆走 |
 | `sample_done = 1` 時，前面的拍子已經收下全部 $N$ 筆 | 判斷跑完太早(含收下最後一筆那拍就判成跑完) |
 | 收下最後一筆的下一拍，`sample_done = 0`(第 2 項) | 那筆已經在 conv1 裡，`idle` 要是 0 |
 | `sample_done` 變 1 之後不再掉回 0，也不再有 `update_done` | `ResultSender` 的前提 |
@@ -420,16 +422,26 @@ update <t> <V̂_0> ... <V̂_{n_out-1}>   × m，十進位，第 n 行是編號 n
 | 網路的 `in_x`、`in_y` 對調 | 三支：比對 1 |
 | payload 不放 last，網路收下時的 last 改看播放器那一拍的 `out_last` | 三支：比對 1 的 last |
 
+- 比對 1 改讀網路例化的 port(看了結果才改)：
+    - 原本讀 `BoardChain` 裡接過去之前的線 `net_in_*`。
+    - 看到什麼：$x$、$y$ 對調那一項三支都 FAIL，但抓到的是比對 2($\hat V$ 不對)，比對 1 沒報。改壞的是例化網路時的接線，`net_in_*` 本身是對的。
+    - 改成讀 `dut.net.in_*`，比的是網路真正收到的值。重跑這一項，三支都在比對 1 的第 0 筆報錯。
+    - 判定標準沒改(改壞要 FAIL)，改的是比對 1 讀哪裡。
+
 ### 參數改讀共用檔
 
 - `run_tb_salt_conv_fc_net.tcl` 三支 testbench 全部參數組 ALL PASS。
-- `synth_salt_conv_fc_net.tcl` 產生的 generic 跟改前逐字相同：臨時腳本印出改前、改後的 generic 比對，腳本不進 repo。
+- `synth_salt_conv_fc_net.tcl` 產生的 generic 跟改前是同一組 `NAME=value`(順序不計)：臨時腳本印出改前、改後的 generic 排序後比對，腳本不進 repo。
 
 ### 上板前
 
 - 兩版的 block design 通過 `validate_bd_design`。
 - 兩版布局繞線後 8 ns 的 setup、hold 餘裕 $\ge 0$(第 9 項)。數字寫 Record。
 - `net_test` 用 WSL 的 `aarch64-linux-gnu-gcc` 編得過，`-Wall -Wextra` 沒有警告。
+- `net_test` 的比對(`compare_records`)在 PC 上先跑一次(實作時加)：
+    - 臨時的主機程式(不進 repo)`#include` `net_test.c`，照 `ResultSender` 的排法從答案檔造出 DMA 會寫的緩衝區，直接呼叫 `compare_records`。
+    - 情況跟預期：全收、`drop`、只留前 512 筆並記丟筆是 `PASS`。`flip`、`lose`、丟筆沒記、更新次數變少、改一顆 $\hat V$、補的 0 不是 0、結尾補的 0 不是 0、長度不是整數筆、編號沒有遞增是 FAIL。
+    - 理由：板子還沒接，先把比對規則跑過，上板時只剩 DMA 寫進 DDR 的排法、暫存器這些 PC 上測不到的。
 
 ### 上板
 

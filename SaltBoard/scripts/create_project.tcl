@@ -1,23 +1,27 @@
-# Create the on-board Vivado project SaltBoard (spec: docs/SNN/Plan/<PS-PL Plan>-Spec/Part2, Part 2 transfer on board).
+# Create the on-board Vivado project SaltBoard (spec: docs/SNN/Plan/<PS-PL Plan>-Spec/Part2, Part 2 transfer on board;
+# Part5, Part 5 network on board: DMA stream 128 bits, GPIO channel 2 3 bits, the network chain instead of the bare player).
 # The project goes to SaltBoard/project/ (not in git); an existing one is deleted first, so this script is the
 # only source of truth for the block design. Settings changed in the GUI must be written back here.
 #
 # What it builds:
 #   block design salt_board : Zynq PS, AXI GPIO, AXI BRAM Controller + Block Memory Generator (input BRAM),
-#                             AXI DMA (simple mode, S2MM only). Lines going to the player are external ports.
-#   top SaltBoardTop        : SaltBoard/rtl/SaltBoardTop.sv, instantiates salt_board_wrapper and EventPlayer.
-#   EventPlayer             : referenced from SaltNET/SaltNET.srcs/sources_1/new/board/, not copied.
+#                             AXI DMA (simple mode, S2MM only). Lines going to BoardChain are external ports.
+#   top SaltBoardTop        : SaltBoard/rtl/SaltBoardTop.sv, instantiates salt_board_wrapper and BoardChain.
+#   SaltNET RTL             : every .sv under SaltNET/SaltNET.srcs/sources_1/new/{lib,conv,fc,net,board} (the same folders
+#                             the SaltNET scripts read), referenced, not copied. The network parameters and data files
+#                             are set by build_bitstream.tcl (one bitstream per model version).
 # Ends with validate_bd_design and writes SaltBoard/project/bram_portb.txt (interface parameters of the input BRAM
 # port B, to check that its address is in bytes).
 #
 # Usage (from SaltBoard/project, so that the Vivado log and journal land there):
 #   vivado -mode batch -source ../scripts/create_project.tcl
-# Then build the bitstream with build_bitstream.tcl.
+# Then build the bitstream with build_bitstream.tcl (once per version: wrap, saturate).
 # This file is ASCII only: Vivado reads Tcl sources in the system code page, not UTF-8.
 
 set board_dir [file normalize [file join [file dirname [info script]] ..]]
 set project_dir [file join $board_dir project]
-set saltnet_board_rtl [file normalize [file join $board_dir .. SaltNET SaltNET.srcs sources_1 new board]]
+set saltnet_rtl_dir [file normalize [file join $board_dir .. SaltNET SaltNET.srcs sources_1 new]]
+set saltnet_rtl_folders {lib conv fc net board}
 
 set project_name SaltBoard
 set part xck26-sfvc784-2LV-c
@@ -26,7 +30,7 @@ set bd_name salt_board
 # pl_clk0 asked from the PS PLL; the .dtbo sets the same clock when the bitstream is loaded
 set pl_clk_mhz 125
 
-# Address map (the C program transfer_test.c uses the same numbers)
+# Address map (the C program net_test.c uses the same numbers)
 set bram_base 0xA0000000
 set bram_range 16K
 set gpio_base 0xA0010000
@@ -71,14 +75,15 @@ set_property -dict [list \
     CONFIG.PSU__CRL_APB__PL0_REF_CTRL__FREQMHZ $pl_clk_mhz \
 ] $ps
 
-# AXI GPIO: channel 1 PS -> PL (32 bits, all outputs), channel 2 PL -> PS (1 bit, all inputs)
+# AXI GPIO: channel 1 PS -> PL (32 bits, all outputs), channel 2 PL -> PS (3 bits, all inputs: send_done,
+# last_accepted, idle)
 set gpio [create_bd_cell -type ip -vlnv xilinx.com:ip:axi_gpio gpio]
 set_property -dict [list \
     CONFIG.C_IS_DUAL {1} \
     CONFIG.C_GPIO_WIDTH {32} \
     CONFIG.C_ALL_OUTPUTS {1} \
     CONFIG.C_DOUT_DEFAULT {0x00000000} \
-    CONFIG.C_GPIO2_WIDTH {1} \
+    CONFIG.C_GPIO2_WIDTH {3} \
     CONFIG.C_ALL_INPUTS_2 {1} \
     CONFIG.C_INTERRUPT_PRESENT {0} \
 ] $gpio
@@ -103,7 +108,8 @@ set_property -dict [list \
 ] $input_bram
 connect_bd_intf_net [get_bd_intf_pins bram_ctrl/BRAM_PORTA] [get_bd_intf_pins input_bram/BRAM_PORTA]
 
-# AXI DMA: simple (direct register) mode, stream to memory only, 64-bit stream, 26-bit length register
+# AXI DMA: simple (direct register) mode, stream to memory only, 128-bit stream (a ResultSender word) and 128-bit
+# memory side (as wide as S_AXI_HPC0_FPD), 26-bit length register
 set dma [create_bd_cell -type ip -vlnv xilinx.com:ip:axi_dma dma]
 set_property -dict [list \
     CONFIG.c_include_sg {0} \
@@ -111,8 +117,8 @@ set_property -dict [list \
     CONFIG.c_include_s2mm {1} \
     CONFIG.c_sg_length_width {26} \
     CONFIG.c_addr_width {32} \
-    CONFIG.c_s_axis_s2mm_tdata_width {64} \
-    CONFIG.c_m_axi_s2mm_data_width {64} \
+    CONFIG.c_s_axis_s2mm_tdata_width {128} \
+    CONFIG.c_m_axi_s2mm_data_width {128} \
     CONFIG.c_include_s2mm_dre {0} \
 ] $dma
 
@@ -134,7 +140,7 @@ connect_bd_net [get_bd_pins ps/pl_clk0] [get_bd_ports clk]
 
 create_bd_port -dir O -from 31 -to 0 gpio_out
 connect_bd_net [get_bd_pins gpio/gpio_io_o] [get_bd_ports gpio_out]
-create_bd_port -dir I -from 0 -to 0 gpio_in
+create_bd_port -dir I -from 2 -to 0 gpio_in
 connect_bd_net [get_bd_pins gpio/gpio2_io_i] [get_bd_ports gpio_in]
 
 make_bd_intf_pins_external [get_bd_intf_pins input_bram/BRAM_PORTB]
@@ -149,8 +155,8 @@ set_property -dict [list \
 ] [get_bd_intf_ports player_bram]
 
 make_bd_intf_pins_external [get_bd_intf_pins dma/S_AXIS_S2MM]
-set_property name player_axis [get_bd_intf_ports -of_objects [get_bd_intf_nets -of_objects [get_bd_intf_pins dma/S_AXIS_S2MM]]]
-set_property CONFIG.ASSOCIATED_BUSIF {player_axis} [get_bd_ports clk]
+set_property name result_axis [get_bd_intf_ports -of_objects [get_bd_intf_nets -of_objects [get_bd_intf_pins dma/S_AXIS_S2MM]]]
+set_property CONFIG.ASSOCIATED_BUSIF {result_axis} [get_bd_ports clk]
 
 # Address map
 assign_bd_address -offset $bram_base -range $bram_range -target_address_space [get_bd_addr_spaces ps/Data] \
@@ -182,6 +188,10 @@ close $fp
 set bd_file [get_files $bd_name.bd]
 generate_target all $bd_file
 add_files -norecurse [make_wrapper -files $bd_file -top]
-add_files -norecurse [list [file join $board_dir rtl SaltBoardTop.sv] [file join $saltnet_board_rtl EventPlayer.sv]]
+set rtl_files [list [file join $board_dir rtl SaltBoardTop.sv]]
+foreach rtl_folder $saltnet_rtl_folders {
+    set rtl_files [concat $rtl_files [lsort [glob [file join $saltnet_rtl_dir $rtl_folder *.sv]]]]
+}
+add_files -norecurse $rtl_files
 set_property top SaltBoardTop [current_fileset]
 update_compile_order -fileset sources_1

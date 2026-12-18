@@ -8,7 +8,8 @@
 #   stale_clear              : scripts/net/gen_salt_conv_fc_net_stale_clear_ref.py writes
 #                              salt_conv_fc_net_stale_clear_SAT0.txt and _SAT1.txt (about 60 MB each); it uses the
 #                              FC n_col = 4 data files written by gen_salt_conv_fc_net_ref.py
-# Parameter sets: the trained conv1 + conv2 + out layer, wrap and saturate versions, pipeline R2C2 with overlap.
+# Parameter sets: the trained conv1 + conv2 + out layer, wrap and saturate versions, pipeline R2C2 with overlap; built
+# from the target configuration in salt_conv_fc_net_params.tcl.
 #   input_high, input_random : FC n_col = 4 and FIFO depth 16 (the target configuration), and FC n_col = 1 and FIFO
 #                              depth 2 (the FC needs 10 cycles per event, so its FIFO fills up and back-pressure
 #                              reaches the adapter, conv2 and conv1); no scan (STALE_CLEAR = 0), 16-bit time
@@ -30,6 +31,7 @@
 
 set scripts_dir [file dirname [file normalize [info script]]]
 source [file join $scripts_dir .. sim_common.tcl]
+source [file join $scripts_dir salt_conv_fc_net_params.tcl]
 
 set testbenches [list tb_salt_conv_fc_net_input_high tb_salt_conv_fc_net_input_random tb_salt_conv_fc_net_stale_clear]
 set requested_testbenches {}
@@ -54,62 +56,23 @@ if {[llength $testbenches] > 1} {
 }
 
 set ref_dir sim_1/new/net/ref
-set wrap_dir [quant_mem_dir wrap]
-set saturate_dir [quant_mem_dir saturate]
 
-# IN_CHANNELS IN_ROWS IN_COLS
-# CONV1_OUT_CHANNELS CONV1_KERNEL_SIZE CONV1_STRIDE CONV1_PADDING CONV1_MEMBRANE_INT_WIDTH CONV1_DECAY_TABLE_DEPTH
-# CONV1_FIFO_DEPTH, the same seven for CONV2_,
-# FC_OUT_NEURONS FC_NEURONS_PER_ROW FC_MEMBRANE_INT_WIDTH FC_DECAY_TABLE_DEPTH FC_FIFO_DEPTH,
-# TIME_WIDTH WEIGHT_WIDTH MEMBRANE_FRAC_WIDTH DECAY_FRAC_WIDTH ROUND SATURATE READ_LATENCY COMPUTE_LATENCY OVERLAP,
-# STALE_CLEAR SCAN_CELLS_PER_TICK,
-# then the conv data file directory (relative to SaltNET.srcs; conv1_weight.mem ... conv2_decay.mem inside).
+# Parameter sets: {version overrides}, the target set of salt_conv_fc_net_params.tcl (FC n_col = 4, every FIFO 16 deep,
+# no scan, 16-bit time) with the NAME value pairs of overrides replaced.
 # Each testbench runs its own sets and reads its own reference files (testbench_sets: reference file stem, sets).
-set reset_per_sample_sets [list \
-    [list 2 34 34  8 3 2 1 12 75 16  16 3 2 1 14 75 16  10 4 14 75 16  16 7 0 6 1 0 2 2 1  0 1 $wrap_dir] \
-    [list 2 34 34  8 3 2 1  9 75 16  16 3 2 1 11 75 16  10 4 11 75 16  16 7 0 6 1 1 2 2 1  0 1 $saturate_dir] \
-    [list 2 34 34  8 3 2 1 12 75 16  16 3 2 1 14 75 16  10 1 14 75  2  16 7 0 6 1 0 2 2 1  0 1 $wrap_dir] \
-    [list 2 34 34  8 3 2 1  9 75 16  16 3 2 1 11 75 16  10 1 11 75  2  16 7 0 6 1 1 2 2 1  0 1 $saturate_dir] \
-]
-set stale_clear_sets [list \
-    [list 2 34 34  8 3 2 1 12 75 16  16 3 2 1 14 75 16  10 4 14 75 16  11 7 0 6 1 0 2 2 1  1 1 $wrap_dir] \
-    [list 2 34 34  8 3 2 1  9 75 16  16 3 2 1 11 75 16  10 4 11 75 16  11 7 0 6 1 1 2 2 1  1 1 $saturate_dir] \
-]
-set testbench_sets [dict create \
-    tb_salt_conv_fc_net_input_high   [list salt_conv_fc_net $reset_per_sample_sets] \
-    tb_salt_conv_fc_net_input_random [list salt_conv_fc_net $reset_per_sample_sets] \
-    tb_salt_conv_fc_net_stale_clear  [list salt_conv_fc_net_stale_clear $stale_clear_sets] \
-]
-
-set integer_param_names {IN_CHANNELS IN_ROWS IN_COLS
-    CONV1_OUT_CHANNELS CONV1_KERNEL_SIZE CONV1_STRIDE CONV1_PADDING CONV1_MEMBRANE_INT_WIDTH
-    CONV1_DECAY_TABLE_DEPTH CONV1_FIFO_DEPTH
-    CONV2_OUT_CHANNELS CONV2_KERNEL_SIZE CONV2_STRIDE CONV2_PADDING CONV2_MEMBRANE_INT_WIDTH
-    CONV2_DECAY_TABLE_DEPTH CONV2_FIFO_DEPTH
-    FC_OUT_NEURONS FC_NEURONS_PER_ROW FC_MEMBRANE_INT_WIDTH FC_DECAY_TABLE_DEPTH FC_FIFO_DEPTH
-    TIME_WIDTH WEIGHT_WIDTH MEMBRANE_FRAC_WIDTH DECAY_FRAC_WIDTH ROUND SATURATE
-    READ_LATENCY COMPUTE_LATENCY OVERLAP STALE_CLEAR SCAN_CELLS_PER_TICK}
+set reset_per_sample_sets [list     {wrap {}}     {saturate {}}     {wrap {FC_NEURONS_PER_ROW 1 FC_FIFO_DEPTH 2}}     {saturate {FC_NEURONS_PER_ROW 1 FC_FIFO_DEPTH 2}} ]
+set stale_clear_sets [list     {wrap {TIME_WIDTH 11 STALE_CLEAR 1}}     {saturate {TIME_WIDTH 11 STALE_CLEAR 1}} ]
+set testbench_sets [dict create     tb_salt_conv_fc_net_input_high   [list salt_conv_fc_net $reset_per_sample_sets]     tb_salt_conv_fc_net_input_random [list salt_conv_fc_net $reset_per_sample_sets]     tb_salt_conv_fc_net_stale_clear  [list salt_conv_fc_net_stale_clear $stale_clear_sets] ]
 
 # NAME value dict of the integer parameters of one set
 proc salt_conv_fc_net_values {param_set} {
-    set values [lrange $param_set 0 end-1]
-    if {[llength $::integer_param_names] != [llength $values]} {
-        error "parameter set has [llength $values] integers, expected [llength $::integer_param_names]: $param_set"
-    }
-    set value_dict [dict create]
-    foreach name $::integer_param_names value $values {
-        dict set value_dict $name $value
-    }
-    return $value_dict
+    lassign $param_set version overrides
+    return [salt_conv_fc_net_params_with $version $overrides]
 }
 
 # NAME=value list of the integer parameters, shared by the generic and the summary line prefix
 proc salt_conv_fc_net_integer_params {param_set} {
-    set pairs {}
-    dict for {name value} [salt_conv_fc_net_values $param_set] {
-        lappend pairs "$name=$value"
-    }
-    return [join $pairs " "]
+    return [salt_conv_fc_net_integer_generic [salt_conv_fc_net_values $param_set]]
 }
 
 # Output size of a conv layer: (H_in + 2P - K) / S + 1, same as SaltConvFCNet
@@ -128,19 +91,9 @@ proc salt_conv_fc_net_generic {param_set} {
         error "reference file not found: $ref_path (generate it with scripts/net/gen_${::reference_name}_ref.py)"
     }
 
-    set conv_dir [lindex $param_set end]
-    foreach layer {CONV1 CONV2} {
-        set file_prefix [string tolower $layer]
-        foreach {name suffix} {WEIGHT_FILE _weight.mem THRESHOLD_FILE _threshold.mem DECAY_FILE _decay.mem} {
-            set path [file join $srcs_dir $conv_dir $file_prefix$suffix]
-            if {![file exists $path]} {
-                error "data file not found: $path"
-            }
-            append generic " ${layer}_$name=\"$path\""
-        }
-    }
-
-    # FC data files: same name rule as ParamSet.stem in gen_salt_fc_ref.py (the output layer does not fire, SPK0)
+    # conv data files from the model's .mem folder; the FC data files from the ones gen_salt_conv_fc_net_ref.py
+    # writes for every n_col (same name rule as ParamSet.stem in gen_salt_fc_ref.py; the output layer does not fire, SPK0)
+    set files [salt_conv_fc_net_data_files [lindex $param_set 0]]
     set conv1_rows [conv_out_size [dict get $v IN_ROWS] [dict get $v CONV1_KERNEL_SIZE] [dict get $v CONV1_STRIDE] [dict get $v CONV1_PADDING]]
     set conv1_cols [conv_out_size [dict get $v IN_COLS] [dict get $v CONV1_KERNEL_SIZE] [dict get $v CONV1_STRIDE] [dict get $v CONV1_PADDING]]
     set conv2_rows [conv_out_size $conv1_rows [dict get $v CONV2_KERNEL_SIZE] [dict get $v CONV2_STRIDE] [dict get $v CONV2_PADDING]]
@@ -152,9 +105,9 @@ proc salt_conv_fc_net_generic {param_set} {
         if {![file exists $path]} {
             error "data file not found: $path"
         }
-        append generic " $name=\"$path\""
+        dict set files $name $path
     }
-    return $generic
+    return "$generic [salt_conv_fc_net_file_generic $files]"
 }
 
 # tb_salt_conv_fc_net_* print the integer parameters as NAME=value, followed by a colon

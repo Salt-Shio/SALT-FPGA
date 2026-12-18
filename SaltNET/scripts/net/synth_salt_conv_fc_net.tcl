@@ -27,36 +27,19 @@
 # This file is ASCII only: Vivado reads Tcl sources in the system code page, not UTF-8.
 
 source [file join [file dirname [file normalize [info script]]] .. synth_common.tcl]
+source [file join [file dirname [file normalize [info script]]] salt_conv_fc_net_params.tcl]
 
 set arguments [synth_arguments $argv]
 set version [dict get $arguments version]
 set period [dict get $arguments period]
 
-# Same values as the first two parameter sets of run_tb_salt_conv_fc_net.tcl (FC n_col = 4, every FIFO 16 deep)
-if {$version eq "wrap"} {
-    set version_generics {CONV1_MEMBRANE_INT_WIDTH=12 CONV2_MEMBRANE_INT_WIDTH=14 FC_MEMBRANE_INT_WIDTH=14 SATURATE=0}
-} else {
-    set version_generics {CONV1_MEMBRANE_INT_WIDTH=9 CONV2_MEMBRANE_INT_WIDTH=11 FC_MEMBRANE_INT_WIDTH=11 SATURATE=1}
+# Target configuration of salt_conv_fc_net_params.tcl (FC n_col = 4, every FIFO 16 deep), STALE_CLEAR from the
+# arguments; data files from the model's .mem folder (out_weight.mem is packed for n_col = 4)
+set params [salt_conv_fc_net_params_with $version [list STALE_CLEAR [dict get $arguments stale_clear]]]
+set generics [split [salt_conv_fc_net_integer_generic $params] " "]
+dict for {name path} [salt_conv_fc_net_data_files $version] {
+    lappend generics [synth_data_file_generic $name $path]
 }
-set generics [concat {
-    IN_CHANNELS=2 IN_ROWS=34 IN_COLS=34
-    CONV1_OUT_CHANNELS=8 CONV1_KERNEL_SIZE=3 CONV1_STRIDE=2 CONV1_PADDING=1 CONV1_DECAY_TABLE_DEPTH=75 CONV1_FIFO_DEPTH=16
-    CONV2_OUT_CHANNELS=16 CONV2_KERNEL_SIZE=3 CONV2_STRIDE=2 CONV2_PADDING=1 CONV2_DECAY_TABLE_DEPTH=75 CONV2_FIFO_DEPTH=16
-    FC_OUT_NEURONS=10 FC_NEURONS_PER_ROW=4 FC_DECAY_TABLE_DEPTH=75 FC_FIFO_DEPTH=16
-    TIME_WIDTH=16 WEIGHT_WIDTH=7 MEMBRANE_FRAC_WIDTH=0 DECAY_FRAC_WIDTH=6 ROUND=1
-    READ_LATENCY=2 COMPUTE_LATENCY=2 OVERLAP=1 SCAN_CELLS_PER_TICK=1
-} $version_generics]
-lappend generics STALE_CLEAR=[dict get $arguments stale_clear]
-# Exported .mem files of the trained model; out_weight.mem is packed for n_col = 4 (scripts/export_mem.py --fc-cols 4)
-set data_dir [file join $::synth_srcs_dir [quant_mem_dir $version]]
-foreach layer {CONV1 CONV2} {
-    set file_prefix [string tolower $layer]
-    foreach {name suffix} {WEIGHT_FILE _weight.mem THRESHOLD_FILE _threshold.mem DECAY_FILE _decay.mem} {
-        lappend generics [synth_data_file_generic ${layer}_$name [file join $data_dir $file_prefix$suffix]]
-    }
-}
-lappend generics [synth_data_file_generic FC_WEIGHT_FILE [file join $data_dir out_weight.mem]]
-lappend generics [synth_data_file_generic FC_DECAY_FILE [file join $data_dir out_decay.mem]]
 
 synth_enter_run_dir [synth_run_name conv_fc_net $arguments]
 synth_top SaltConvFCNet $generics
