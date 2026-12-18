@@ -12,7 +12,7 @@
     - [ ] 整串模擬三支 testbench、反向測試(做完，待使用者確認)
     - [ ] `SaltBoardTop`、block design、建置腳本，兩版出 bitstream，時序過(做完，待使用者確認)
     - [ ] `net_test`、`load-salt-board.sh`(做完，待使用者確認)
-    - [ ] 上板：兩版 `net_test` ALL PASS、`--inject` 反向測試(要板子)
+    - [ ] 上板：兩版 `net_test` ALL PASS、`--inject` 反向測試，上板時加 GPIO 通道 2 的檢查、`--k 1`、重複跑(做完，待使用者確認)
     - [ ] Record、串通 PS-PL Part 2 傳輸上板 spec 標被改的規則(做完，待使用者確認)
 - 待使用者確認(agent 自己定的，使用者還沒看)：
     - 時間處理 T3：合成腳本的 `stale_clear` 選項、答案腳本容量不夠時反覆放大、`tb_salt_conv_fc_net_common.svh` 的幾處改動。細節在舊 TODO「時間處理 → T3」。
@@ -31,7 +31,8 @@
 | 時間戳記繞回只用 `TIME_WIDTH = 11` 測過，16 位元的整條網路沒跑到繞回 | 時間處理 T3 |
 | 播放器的 $t$ 跨過 34 位元繞回：N-MNIST 碰不到 | 串通 PS-PL Part 1 播放器 |
 | DMA 每拍一半機率收沒有逼出丟筆：丟筆只靠「跑完才收」那支測 | 串通 PS-PL Part 5 接網路上板比對 |
-| block design 那一側(GPIO 通道 2 的三條線、TKEEP、128 位元寫進 DDR 的 byte 排法)整串模擬不含，只能上板驗 | 串通 PS-PL Part 5 接網路上板比對 |
+| GPIO 通道 2 的 `send_done`、`last_accepted` 對調：兩條只差幾拍就一起變 1，PS 讀不出差別，只影響逾時時「卡在哪一段」的判讀。block design 其他部分上板驗過 | 串通 PS-PL Part 5 接網路上板比對 |
+| `net_test` 的 GPIO 通道 2 檢查沒有反向測試：要讓它 FAIL 得改 RTL 重建 bitstream | 串通 PS-PL Part 5 接網路上板比對 |
 | conv 的 `idle` 拿掉「不在掃描」沒有測試抓得到：只剩掃描在忙的情況(只有 1 個 o_c 的 conv、conv2 要掃的格子比 conv1 多)目前的參數碰不到 | 串通 PS-PL Part 3 空了port |
 
 - 整條網路層級的補測(人工參數逼出繞回、其他管線設定)：使用者決定先不補(2026-11-14)。

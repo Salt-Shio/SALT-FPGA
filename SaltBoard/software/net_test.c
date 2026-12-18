@@ -19,11 +19,17 @@
  * A sample FAILs when: the DMA does not finish within 2 s or reports an error; the received length is not a whole
  * number of records (at least one); a received update differs from the answer line of its number; an update number is
  * not larger than the one before or not below the update count; the trailer's update count differs from the answer's
- * line count; received + dropped differs from the update count; padding slots are not 0.
+ * line count; received + dropped differs from the update count; padding slots are not 0; GPIO channel 2 does not read
+ * send_done 0 last_accepted 0 idle 1 within 10 ms after reset (the network clears its memory first, idle 0 meanwhile),
+ * does not read 1 1 1 after the DMA finished, or idle never read 0 in the sample (read while waiting in steps 4 and 7).
+ * These checks catch a bit stuck at 0 or 1 and idle swapped with another bit. They cannot tell send_done from
+ * last_accepted: both turn 1 a few cycles apart.
  * Dropped updates are listed, not a failure: the update numbers let the comparison skip them.
  *
  * Usage (on the board, after load-salt-board.sh <wrap|saturate> loaded the PL and u-dma-buf):
- *     sudo ./net_test [--inject flip|drop|lose|count|nodma] cases/net_cases_<wrap|saturate>.txt
+ *     sudo ./net_test [--k <1..255>] [--inject flip|drop|lose|count|nodma] cases/net_cases_<wrap|saturate>.txt
+ *   --k : play every sample with this k instead of the k in its input file (k = 1: as fast as the network takes
+ *         events). The answer does not depend on k: the network sees the event times, not when they arrive.
  *   --inject (reverse tests; spec item 8):
  *     flip  : flip bit 0 of V_0 in the middle answer line before comparing  -> that update FAILs
  *     drop  : take out the middle received update and add 1 to the trailer's dropped count -> PASS, 1 dropped
@@ -35,12 +41,13 @@
  * with details under a FAIL; last line "ALL PASS" or "FAIL"; exit status 0 only for ALL PASS.
  * A failing sample writes what came back to received_<input>.bin (in the current directory).
  *
- * Steps for one sample (Part 2 item 9, changed in step 3 and step 8):
+ * Steps for one sample (Part 2 item 9, changed in steps 3, 4 and 8):
  *   1 GPIO: reset, put N and k                2 write the N events into the input BRAM
  *   3 fill (answer lines + 1) records of the buffer with ones
- *   4 GPIO: release reset                     5 DMA: clear the done bit, write buffer address and size
+ *   4 GPIO: release reset, wait until channel 2 reads 0 0 1 (10 ms limit)
+ *   5 DMA: clear the done bit, write buffer address and size
  *   6 GPIO: start                             7 poll the DMA status until done (2 s limit)
- *   8 compare the records with the answer
+ *   8 compare the records with the answer, check channel 2 reads 1 1 1
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -80,6 +87,7 @@
 #define GPIO_SEND_DONE     (1u << 0)
 #define GPIO_LAST_ACCEPTED (1u << 1)
 #define GPIO_IDLE          (1u << 2)
+#define GPIO_CHAIN_BITS    (GPIO_SEND_DONE | GPIO_LAST_ACCEPTED | GPIO_IDLE)
 
 /* AXI DMA S2MM, direct register mode (PG021) */
 #define S2MM_DMACR  0x30
@@ -106,6 +114,7 @@
 
 #define DONE_TIMEOUT_NS  2000000000LL   /* a sample takes at most 307 ms to send */
 #define RESET_TIMEOUT_NS 100000000LL
+#define CLEAR_TIMEOUT_NS 10000000LL     /* step 4: after reset the network clears its neuron memory, one address a cycle */
 #define FILLER 0xFFFFFFFFFFFFFFFFULL    /* step 3: a word the DMA did not write stays like this */
 
 enum inject { INJECT_NONE, INJECT_FLIP, INJECT_DROP, INJECT_LOSE, INJECT_COUNT, INJECT_NODMA };
@@ -379,6 +388,32 @@ static const char *stuck_stage(uint32_t status)
 	return "the network finished: stuck in ResultSender or the DMA";
 }
 
+/* "send_done <0|1> last_accepted <0|1> idle <0|1>" */
+static void describe_chain(uint32_t status, char *out, size_t size)
+{
+	snprintf(out, size, "send_done %d last_accepted %d idle %d", !!(status & GPIO_SEND_DONE),
+	         !!(status & GPIO_LAST_ACCEPTED), !!(status & GPIO_IDLE));
+}
+
+/* Step 4: after reset release, wait until channel 2 reads 0 0 1 (memory cleared, nothing sent yet).
+ * Returns false on timeout; *status is the last read. Sets *saw_busy when a read had idle 0. */
+static bool wait_chain_cleared(const struct board *b, uint32_t *status, bool *saw_busy)
+{
+	int64_t start = now_ns();
+	for (;;) {
+		*status = reg_read(b->gpio, GPIO2_DATA) & GPIO_CHAIN_BITS;
+		if (!(*status & GPIO_IDLE)) {
+			*saw_busy = true;
+		}
+		if (*status == GPIO_IDLE) {
+			return true;
+		}
+		if (now_ns() - start > CLEAR_TIMEOUT_NS) {
+			return false;
+		}
+	}
+}
+
 /* ---------------------------------------------------------------
  * Step 8: compare the records the DMA wrote with the answer (rules in the file header)
  * --------------------------------------------------------------- */
@@ -511,10 +546,10 @@ static void compare_records(const volatile uint64_t *buffer, uint32_t received_b
  * One sample
  * --------------------------------------------------------------- */
 static bool run_sample(struct board *b, const char *input_name, const struct input_file *in,
-                       const struct answer_file *a, enum inject inject)
+                       const struct answer_file *a, unsigned cycles_per_us, enum inject inject)
 {
 	unsigned gpio_count = inject == INJECT_COUNT ? in->count / 2 : in->count;
-	uint32_t fields = ((uint32_t)gpio_count << GPIO_N_SHIFT) | ((uint32_t)in->cycles_per_us << GPIO_K_SHIFT);
+	uint32_t fields = ((uint32_t)gpio_count << GPIO_N_SHIFT) | ((uint32_t)cycles_per_us << GPIO_K_SHIFT);
 	size_t one_record = record_bytes(a->neurons);
 	size_t filled_bytes = (size_t)(a->count + 1) * one_record;
 
@@ -533,63 +568,95 @@ static bool run_sample(struct board *b, const char *input_name, const struct inp
 	}
 	__sync_synchronize();
 
-	/* 4 release reset */
+	/* 4 release reset, wait until the network has cleared its memory and nothing has been sent: channel 2 reads 0 0 1 */
 	reg_write(b->gpio, GPIO_DATA, fields | GPIO_RST_N);
+	uint32_t cleared_status;
+	bool saw_busy = false;   /* idle read 0 at least once (clearing or computing): the idle bit is not stuck at 1 */
+	bool cleared = wait_chain_cleared(b, &cleared_status, &saw_busy);
 
-	/* 5 DMA ready before the player starts: the network output cannot wait. The done bit is cleared even with nodma,
-	 * so a done bit left by the previous sample is not taken as this sample finishing. */
-	reg_write(b->dma, S2MM_DMASR, DMASR_IOC);
-	if (inject != INJECT_NODMA) {
-		reg_write(b->dma, S2MM_DA, (uint32_t)b->buffer_phys);
-		reg_write(b->dma, S2MM_LENGTH, (uint32_t)b->buffer_size);
-	}
-
-	/* 6 start: 0 -> 1 */
-	reg_write(b->gpio, GPIO_DATA, fields | GPIO_RST_N | GPIO_START);
-
-	/* 7 wait for done or an error */
-	int64_t start = now_ns();
-	uint32_t status;
-	bool timed_out = false;
-	for (;;) {
-		status = reg_read(b->dma, S2MM_DMASR);
-		if (status & (DMASR_IOC | DMASR_ERRORS)) {
-			break;
-		}
-		if (now_ns() - start > DONE_TIMEOUT_NS) {
-			timed_out = true;
-			break;
-		}
-	}
-	__sync_synchronize();
-
-	/* 8 compare */
-	uint32_t chain_status = reg_read(b->gpio, GPIO2_DATA);
-	uint32_t received_bytes = reg_read(b->dma, S2MM_LENGTH);
 	struct sample_result result = {.pass = true};
+	char chain_text[64];
+	char chain_problem[160] = "";
+	uint32_t received_bytes = 0;
 
-	if (timed_out || (status & DMASR_ERRORS) || !(status & DMASR_IOC)) {
+	if (!cleared) {
+		describe_chain(cleared_status, chain_text, sizeof chain_text);
 		result.pass = false;
-		snprintf(result.reason, sizeof result.reason,
-		         "%s: DMASR 0x%08x, GPIO channel 2 send_done %d last_accepted %d idle %d: %s",
-		         timed_out ? "DMA not done after 2 s" : "DMA error", status, !!(chain_status & GPIO_SEND_DONE),
-		         !!(chain_status & GPIO_LAST_ACCEPTED), !!(chain_status & GPIO_IDLE), stuck_stage(chain_status));
+		snprintf(result.reason, sizeof result.reason, "GPIO channel 2 not 0 0 1 within %lld ms after reset: %s",
+		         CLEAR_TIMEOUT_NS / 1000000, chain_text);
 	} else {
-		compare_records(b->buffer, received_bytes, b->buffer_size, a, inject, &result);
+		/* 5 DMA ready before the player starts: the network output cannot wait. The done bit is cleared even with
+		 * nodma, so a done bit left by the previous sample is not taken as this sample finishing. */
+		reg_write(b->dma, S2MM_DMASR, DMASR_IOC);
+		if (inject != INJECT_NODMA) {
+			reg_write(b->dma, S2MM_DA, (uint32_t)b->buffer_phys);
+			reg_write(b->dma, S2MM_LENGTH, (uint32_t)b->buffer_size);
+		}
+
+		/* 6 start: 0 -> 1 */
+		reg_write(b->gpio, GPIO_DATA, fields | GPIO_RST_N | GPIO_START);
+
+		/* 7 wait for done or an error, watching for idle 0 on the way */
+		int64_t start = now_ns();
+		uint32_t status;
+		bool timed_out = false;
+		for (;;) {
+			if (!(reg_read(b->gpio, GPIO2_DATA) & GPIO_IDLE)) {
+				saw_busy = true;
+			}
+			status = reg_read(b->dma, S2MM_DMASR);
+			if (status & (DMASR_IOC | DMASR_ERRORS)) {
+				break;
+			}
+			if (now_ns() - start > DONE_TIMEOUT_NS) {
+				timed_out = true;
+				break;
+			}
+		}
+		__sync_synchronize();
+
+		/* 8 compare; the trailer goes out only after sample_done, so channel 2 must read 1 1 1 by now */
+		uint32_t chain_status = reg_read(b->gpio, GPIO2_DATA) & GPIO_CHAIN_BITS;
+		received_bytes = reg_read(b->dma, S2MM_LENGTH);
+		describe_chain(chain_status, chain_text, sizeof chain_text);
+
+		if (timed_out || (status & DMASR_ERRORS) || !(status & DMASR_IOC)) {
+			result.pass = false;
+			snprintf(result.reason, sizeof result.reason, "%s: DMASR 0x%08x, GPIO channel 2 %s: %s",
+			         timed_out ? "DMA not done after 2 s" : "DMA error", status, chain_text, stuck_stage(chain_status));
+		} else {
+			compare_records(b->buffer, received_bytes, b->buffer_size, a, inject, &result);
+			if (chain_status != GPIO_CHAIN_BITS) {
+				result.pass = false;
+				snprintf(chain_problem, sizeof chain_problem, "GPIO channel 2 after the DMA finished: %s, expected 1 1 1",
+				         chain_text);
+			} else if (!saw_busy) {
+				result.pass = false;
+				snprintf(chain_problem, sizeof chain_problem,
+				         "GPIO channel 2 idle never read 0 (not while clearing after reset, not while computing)");
+			}
+		}
 	}
 
 	printf("%s received %u dropped %llu updates %llu answer %u mismatched %u %s\n", input_name, result.received,
 	       result.dropped, result.updates, a->count, result.mismatched, result.pass ? "PASS" : "FAIL");
 	if (!result.pass) {
-		printf("    %s\n", result.reason);
+		if (result.reason[0]) {
+			printf("    %s\n", result.reason);
+		}
 		if (result.first_mismatch[0]) {
 			printf("    %s\n", result.first_mismatch);
 		}
-		size_t save_bytes = filled_bytes;
-		if (received_bytes > save_bytes && received_bytes <= b->buffer_size) {
-			save_bytes = received_bytes;
+		if (chain_problem[0]) {
+			printf("    %s\n", chain_problem);
 		}
-		save_received(b, input_name, save_bytes);
+		if (cleared) {
+			size_t save_bytes = filled_bytes;
+			if (received_bytes > save_bytes && received_bytes <= b->buffer_size) {
+				save_bytes = received_bytes;
+			}
+			save_received(b, input_name, save_bytes);
+		}
 	}
 
 	/* the next sample starts from reset; a failed sample also resets the DMA so leftovers do not reach the next one */
@@ -605,7 +672,7 @@ static bool run_sample(struct board *b, const char *input_name, const struct inp
  * --------------------------------------------------------------- */
 static void usage(const char *program)
 {
-	fprintf(stderr, "usage: sudo %s [--inject flip|drop|lose|count|nodma] <case list>\n", program);
+	fprintf(stderr, "usage: sudo %s [--k <1..255>] [--inject flip|drop|lose|count|nodma] <case list>\n", program);
 }
 
 int main(int argc, char **argv)
@@ -617,12 +684,22 @@ int main(int argc, char **argv)
 		{"flip", INJECT_FLIP}, {"drop", INJECT_DROP}, {"lose", INJECT_LOSE}, {"count", INJECT_COUNT}, {"nodma", INJECT_NODMA},
 	};
 	enum inject inject = INJECT_NONE;
+	unsigned cycles_per_us_override = 0;   /* 0: use the k of each input file */
 	int arg = 1;
-	if (arg + 1 < argc && strcmp(argv[arg], "--inject") == 0) {
+	while (arg + 1 < argc && strncmp(argv[arg], "--", 2) == 0) {
 		bool known = false;
-		for (size_t i = 0; i < sizeof injects / sizeof injects[0]; i++) {
-			if (strcmp(argv[arg + 1], injects[i].name) == 0) {
-				inject = injects[i].inject;
+		if (strcmp(argv[arg], "--inject") == 0 && inject == INJECT_NONE) {
+			for (size_t i = 0; i < sizeof injects / sizeof injects[0]; i++) {
+				if (strcmp(argv[arg + 1], injects[i].name) == 0) {
+					inject = injects[i].inject;
+					known = true;
+				}
+			}
+		} else if (strcmp(argv[arg], "--k") == 0 && cycles_per_us_override == 0) {
+			char *end;
+			unsigned long k = strtoul(argv[arg + 1], &end, 10);
+			if (*argv[arg + 1] != '\0' && *end == '\0' && k >= 1 && k <= MAX_CYCLES_PER_US) {
+				cycles_per_us_override = (unsigned)k;
 				known = true;
 			}
 		}
@@ -681,7 +758,8 @@ int main(int argc, char **argv)
 			printf("%s FAIL\n    %u updates do not fit the %" PRIu64 "-byte buffer\n", input_name, answer.count,
 			       board.buffer_size);
 			failed++;
-		} else if (!run_sample(&board, input_name, &input, &answer, inject)) {
+		} else if (!run_sample(&board, input_name, &input, &answer,
+		                       cycles_per_us_override ? cycles_per_us_override : input.cycles_per_us, inject)) {
 			failed++;
 		}
 		free_answer(&answer);

@@ -226,6 +226,10 @@ SaltBoardTop
     - 收到的某一筆跟答案那一行不同。
     - 筆數對不上：收到筆數 + 丟筆數 ≠ 更新次數，或更新次數 ≠ 答案行數。
     - 2 秒內 DMA 沒完成，或 DMA 狀態有錯誤位元。
+    - GPIO 通道 2 讀到的跟該有的不同(上板時加)：放開 reset 後 10 ms 內沒讀到 `send_done 0 last_accepted 0 idle 1`，整筆樣本沒讀過一次 `idle` 0，或 DMA 完成後不是 1、1、1。
+        - 理由：第一次上板時只有 `nodma` 讀過 GPIO 通道 2，讀到 1、1、1，三條線接反或卡在 1 都分不出來。放開 reset 後網路先清神經元記憶體(一拍清一個位址，這段 `idle` 0)，清完才是 0、0、1。跑的時候網路忙，`idle` 會是 0。結尾在 `sample_done` 之後才送，DMA 完成時三個都是 1。
+        - 抓得到：任一條卡在 0 或 1，`idle` 跟另外兩條其中一條對調。
+        - 抓不到：`send_done` 跟 `last_accepted` 對調。兩條差幾拍(µs 換 ms 的級數)就一起變 1，PS 讀一次 GPIO 比這慢。對調只會讓逾時時「卡在哪一段」講錯，不影響比對。
 - 每筆樣本印一行：收到幾筆、丟幾筆、更新幾次、答案幾行、比錯幾筆，接 `PASS` 或 `FAIL`。
     - 比錯時印第一筆錯的編號、答案、實際值，收到的整塊存成檔。
     - 逾時時印 GPIO 通道 2 的 3 位元(第 5 項)跟 DMA 狀態暫存器。
@@ -354,10 +358,13 @@ update <t> <V̂_0> ... <V̂_{n_out-1}>   × m，十進位，第 n 行是編號 n
 
 ### `net_test`
 
-- 用法：`sudo ./net_test [--inject flip|drop|lose|count|nodma] cases/net_cases_<版本>.txt`。
+- 用法：`sudo ./net_test [--k <1..255>] [--inject flip|drop|lose|count|nodma] cases/net_cases_<版本>.txt`。
+- `--k`(上板時加)：每筆樣本都用這個 $k$ 播，不用輸入檔裡的 `cycles_per_us`。
+    - 理由：上板也要跑 $k = 1$(網路收多快就播多快)，跟整串模擬第 4-4 項一樣。答案跟 $k$ 無關：網路看的是事件裡的時間，不是事件什麼時候到。照第 7 項不為了 $k$ 不同再產生一份輸入檔。
 - 位址、暫存器、跑一筆樣本的步驟照 `transfer_test`(串通 PS-PL Part 2 傳輸上板 第 9 條)，差在：
     - 步驟 3 填全 1 的範圍：(答案行數 + 1) × 一筆的 byte 數。
-    - 步驟 8 改成第 8 項的比對。
+    - 步驟 4 放開 reset 之後，輪詢 GPIO 通道 2 到讀到 0、0、1 才往下，10 ms 內沒讀到就 FAIL、不 start。步驟 4、7 輪詢時都看 `idle` 有沒有讀過 0(上板時加，第 8 項)。
+    - 步驟 8 改成第 8 項的比對，加上 GPIO 通道 2 要是 1、1、1(上板時加)。
 - 一筆的 byte 數 = $\lceil (3 + n_{out}) \times 16 / 128 \rceil \times 16$，$n_{out}$ 從答案檔的 `neurons` 讀。
 - DMA 收到的 byte 數要是一筆 byte 數的整數倍、至少一筆。最後一筆是結尾，前面的是一般更新。
 - 一般更新：第 0 格 $t$、第 1~2 格編號、第 $3+i$ 格 $\hat V_i$(16 位元有號)，其餘格是 0。結尾：第 0~1 格更新次數、第 2~3 格丟筆數，其餘格是 0(串通 PS-PL Part 4 結果送出)。補的 0 不是 0 也算 FAIL。
@@ -446,4 +453,8 @@ update <t> <V̂_0> ... <V̂_{n_out-1}>   × m，十進位，第 n 行是編號 n
 ### 上板
 
 - 兩版各跑 `sudo ./net_test cases/net_cases_<版本>.txt`，ALL PASS。
+- 兩版各跑 `sudo ./net_test --k 1 cases/net_cases_<版本>.txt`，ALL PASS(上板時加)。
+- 同一份清單重複跑多輪，每輪都 ALL PASS(上板時加)。
+    - 理由：跑一次 PASS 只說明那一次對。時序邊緣、DDR 忙的時候這種偶發的錯，要多跑幾輪才看得到。
 - 反向測試照第 8 項的 `--inject` 表，繞回版跑一次。
+- GPIO 通道 2 的新檢查(第 8 項，上板時加)沒有反向測試：要讓它 FAIL 得改 RTL 把線接錯、重建 bitstream。只驗到該 PASS 時 PASS。
